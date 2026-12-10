@@ -16,7 +16,7 @@ Fbay uses a Formbar account of its own as **escrow**.
 
 - **Items** are held in escrow. Listing an item moves it from the seller's Formbar inventory to escrow, and items offered in a trade go there too. When a deal finishes, Fbay delivers them. When a listing ends or an offer is declined, they go back. Deliveries retry until Formbar accepts them (see My Fbay > Deliveries).
 - **Digipogs are never held by Fbay.** Formbar RC takes a 10% tax on every digipog transfer, so routing digipogs through escrow would lose money on every refund. Instead, bids and offers are only checked (PIN and balance) and cost nothing. The buyer pays once, when a deal is made: on Buy It Now, when they win an auction, or when the seller accepts their offer. Winners have `FBAY_PAYMENT_HOURS` to pay. After that, the seller can cancel the sale and the buyer gets an "unpaid" mark on their profile.
-- **Sales tax**: every purchase sends `FBAY_TAX_PERCENT` (default 10%) of the price to Formbar user `FBAY_TAX_USER_ID` (default **90**). The seller gets the rest. Formbar's own 10% transfer tax still applies on top of each transfer.
+- **Sales tax**: every purchase sends `FBAY_TAX_PERCENT` (default 10%) of the price into Formbar digipog pool `poolId` in `config.js` (default **pool 77**). The seller gets the rest. Formbar's own 10% transfer tax still applies on top of each transfer.
 - Every transfer needs the user's **Formbar PIN**, entered on the Wii-style keypad. Fbay passes it straight to Formbar and never stores it.
 
 ## Setup
@@ -40,8 +40,8 @@ Invoke-RestMethod -Method Post `
 ```
 
 Use the returned `appId` as `FBAY_OAUTH_CLIENT_ID` and `apiSecret` as `FBAY_OAUTH_CLIENT_SECRET`. Keep the secret only in `.env`. Replace the sample domain with the exact public HTTPS origin where Fbay is hosted.
-3. Edit `config.js` and add the Formbar user IDs allowed to administer Fbay. For example, change `adminFormbarIds: []` to `adminFormbarIds: [12345]`. Admin access is checked on the server against the authenticated Formbar ID. The Digipog pool ID is configured there too and defaults to **77**.
-4. Make sure user **#90** (or whatever you set `FBAY_TAX_USER_ID` to) exists; it receives the Fbay sales tax.
+3. Check `config.js`. `adminFormbarIds` lists the Formbar user IDs allowed to administer Fbay (**90, 91 and 1**), and `poolId` is the digipog pool (default **77**).
+4. Make sure Formbar pool **#77** (or your `poolId`) exists; it receives the sales tax.
 5. Configure and start Fbay:
 
 ```powershell
@@ -55,9 +55,13 @@ The sign-in button sends shoppers to Formbar's hosted RC login page at `https://
 
 ## Admin panel
 
-Add trusted Formbar user IDs to `adminFormbarIds` in `config.js`. The dashboard is available at **Admin Panel** on the Fbay home screen and provides real marketplace totals, date-filtered activity graphs, top spenders, pace-based estimates, searchable audit events, and a PIN-confirmed contribution action to the configured Digipog pool. A pool contribution transfers digipogs directly from the signed-in admin's Formbar balance to the pool; Fbay does not hold the contribution. Passwords, OAuth tokens, and PINs are not written to the activity log.
+Only the Formbar user IDs in `adminFormbarIds` (`config.js`) get the **Admin Panel** tile on the home screen (`#/admin`). The server checks every admin request.
 
-The activity log records successful marketplace actions and admin pool contributions from the point this update is installed. Historical activity that was not logged by an older version cannot be reconstructed from the database.
+- **Overview**: marketplace totals, date-filtered activity graphs, top spenders, pace-based estimates, a searchable activity log, and a PIN-confirmed contribution to the tax pool from the admin's own Formbar balance (Formbar's 10% transfer tax applies).
+- **Listings**: remove active listings or sales waiting for payment (items go back to their owners), and refund sales. Fbay never holds digipogs, so a refund comes from the admin's own account or from the tax pool (with the pool's PIN), and enough is sent that the buyer gets the full amount after Formbar's tax.
+- **Users**: ban and unban. A banned user is signed out and can't sign back in, their listings are removed, offers withdrawn, bids dropped and unpaid sales called off. Admins and teacher-level accounts can't be banned.
+
+Passwords, OAuth tokens and PINs are never written to the activity log. The log only covers actions taken after this update is installed.
 
 ## Development
 

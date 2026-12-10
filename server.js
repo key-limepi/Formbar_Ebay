@@ -7,7 +7,9 @@ const session = require("express-session");
 const { openDatabase } = require("./lib/db");
 const { FormbarClient } = require("./lib/formbar");
 const { Market } = require("./lib/market");
+const { Admin } = require("./lib/admin");
 const { createApiRouter } = require("./lib/routes");
+const appConfig = require("./config");
 const { Uploads } = require("./lib/uploads");
 
 const port = Number(process.env.PORT) || 8000;
@@ -42,19 +44,15 @@ async function main() {
         db,
         formbar,
         taxPercent: process.env.FBAY_TAX_PERCENT ?? 10,
-        taxUserId: process.env.FBAY_TAX_USER_ID ?? 90,
+        taxPoolId: appConfig.poolId,
         paymentHours: process.env.FBAY_PAYMENT_HOURS ?? 24,
     });
     if (escrow) market.rememberUser(escrow.id, escrow.displayName);
-    if (escrow && market.taxPercent && market.taxUserId) {
-        try {
-            const taxUser = await formbar.getUser(formbar.escrowAuth, market.taxUserId);
-            market.rememberUser(taxUser.id, taxUser.displayName);
-            console.log(`[fbay] sales tax: ${market.taxPercent}% of every purchase goes to ${taxUser.displayName} (#${taxUser.id})`);
-        } catch (err) {
-            console.warn(`[fbay] WARNING: sales tax account #${market.taxUserId} could not be found on Formbar (${err.message}). Purchases will fail to pay the tax until it exists.`);
-        }
+    if (market.taxPercent && market.taxPoolId) {
+        console.log(`[fbay] sales tax: ${market.taxPercent}% of every purchase goes to Formbar pool #${market.taxPoolId}`);
     }
+    const admin = new Admin({ market, formbar, adminIds: appConfig.adminFormbarIds });
+    console.log(`[fbay] admins: users ${[...admin.adminIds].join(", ") || "(none)"}`);
 
     const app = express();
     app.disable("x-powered-by");
@@ -71,7 +69,7 @@ async function main() {
         })
     );
     const uploads = new Uploads({ db, dir: path.join(path.dirname(path.resolve(dbPath)), "uploads") });
-    app.use("/api", createApiRouter({ market, formbar }));
+    app.use("/api", createApiRouter({ market, formbar, admin }));
     app.use(
         "/uploads",
         express.static(uploads.dir, {
