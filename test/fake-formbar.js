@@ -8,6 +8,7 @@ const { FormbarError } = require("../lib/formbar");
  */
 
 const DEMO_PIN = "1234";
+const POOL_PIN = "7373";
 
 const DEMO_USERS = [
     { id: 1, displayName: "Fbay Escrow", digipogs: 0 },
@@ -51,10 +52,13 @@ class MockFormbar {
         this.escrowId = 1;
         this.demo = true;
         this.escrowApiKey = "demo-1";
+        /** @type {Record<number, number>} Formbar permission level per user (default 2, student). */
+        this.permissions = {};
         db.exec(`
             CREATE TABLE IF NOT EXISTS mock_users (id INTEGER PRIMARY KEY, display_name TEXT, digipogs INTEGER, pin TEXT);
             CREATE TABLE IF NOT EXISTS mock_items (id INTEGER PRIMARY KEY, name TEXT, description TEXT, stack_size INTEGER, image_url TEXT);
             CREATE TABLE IF NOT EXISTS mock_inventory (user_id INTEGER, item_id INTEGER, quantity INTEGER, PRIMARY KEY (user_id, item_id));
+            CREATE TABLE IF NOT EXISTS mock_pools (id INTEGER PRIMARY KEY, digipogs INTEGER, pin TEXT);
             CREATE TABLE IF NOT EXISTS mock_exchanges (id INTEGER PRIMARY KEY AUTOINCREMENT, from_id INTEGER, to_id INTEGER, offer TEXT, reason TEXT, created_at TEXT);
         `);
     }
@@ -72,6 +76,7 @@ class MockFormbar {
             for (const i of DEMO_ITEMS) addItem.run(i.id, i.name, i.description, i.stack_size);
             const addInv = this.db.prepare("INSERT INTO mock_inventory (user_id, item_id, quantity) VALUES (?, ?, ?)");
             for (const [userId, itemId, qty] of DEMO_INVENTORY) addInv.run(userId, itemId, qty);
+            this.db.prepare("INSERT INTO mock_pools (id, digipogs, pin) VALUES (73, 0, ?)").run(POOL_PIN);
         }
         return this.me("demo-1");
     }
@@ -101,7 +106,7 @@ class MockFormbar {
     async me(apiKey) {
         const id = this.userIdFromKey(apiKey);
         const row = this.db.prepare("SELECT id, display_name, digipogs FROM mock_users WHERE id = ?").get(id);
-        return { id: row.id, displayName: row.display_name, digipogs: row.digipogs };
+        return { id: row.id, displayName: row.display_name, digipogs: row.digipogs, permissions: this.permissions[row.id] ?? 2 };
     }
 
     async balance(apiKey, userId) {
@@ -122,7 +127,7 @@ class MockFormbar {
         this.userIdFromKey(apiKey);
         const row = this.db.prepare("SELECT id, display_name FROM mock_users WHERE id = ?").get(Number(userId));
         if (!row) throw new FormbarError("User not found.", 404);
-        return { id: row.id, displayName: row.display_name };
+        return { id: row.id, displayName: row.display_name, permissions: this.permissions[row.id] ?? 2 };
     }
 
     async inventory(apiKey, userId) {
@@ -137,12 +142,16 @@ class MockFormbar {
             .all(Number(userId));
     }
 
-    async transfer({ auth: apiKey, fromId, pin, toId, offer, reason }) {
+    async transfer({ auth: apiKey, fromId, pin, toId, offer, reason, fromType = "user", toType = "user" }) {
         const callerId = this.userIdFromKey(apiKey);
-        if (callerId !== Number(fromId)) throw new FormbarError("You can only send from your own account.", 403);
-        const from = this.db.prepare("SELECT * FROM mock_users WHERE id = ?").get(Number(fromId));
-        const to = this.db.prepare("SELECT * FROM mock_users WHERE id = ?").get(Number(toId));
-        if (!to) throw new FormbarError("'id' field 'to' is not associated with a valid user.", 404);
+        if (fromType === "user" && callerId !== Number(fromId)) throw new FormbarError("You can only send from your own account.", 403);
+        const fromTable = fromType === "pool" ? "mock_pools" : "mock_users";
+        const toTable = toType === "pool" ? "mock_pools" : "mock_users";
+        const from = this.db.prepare(`SELECT * FROM ${fromTable} WHERE id = ?`).get(Number(fromId));
+        const to = this.db.prepare(`SELECT * FROM ${toTable} WHERE id = ?`).get(Number(toId));
+        if (!from) throw new FormbarError(`'id' field 'from' is not associated with a valid ${fromType}.`, 404);
+        if (!to) throw new FormbarError(`'id' field 'to' is not associated with a valid ${toType}.`, 404);
+        if ((fromType === "pool" || toType === "pool") && Object.keys(offer || {}).some((k) => k !== "0")) throw new FormbarError("Pools can only hold digipogs.", 400);
         if (String(pin) !== from.pin) throw new FormbarError("PIN is incorrect.", 401);
         if (!offer || Object.keys(offer).length === 0) throw new FormbarError("'offer' can not be empty.", 400);
 
@@ -161,10 +170,10 @@ class MockFormbar {
         this.db.exec("BEGIN");
         try {
             if (pogs > 0) {
-                this.db.prepare("UPDATE mock_users SET digipogs = digipogs - ? WHERE id = ?").run(pogs, from.id);
+                this.db.prepare(`UPDATE ${fromTable} SET digipogs = digipogs - ? WHERE id = ?`).run(pogs, from.id);
                 // Same 10% transfer tax as Formbar RC's creditDigipogTransferRecipient.
                 const taxed = Math.floor(pogs * 0.9) > 1 ? Math.floor(pogs * 0.9) : 1;
-                this.db.prepare("UPDATE mock_users SET digipogs = digipogs + ? WHERE id = ?").run(taxed, to.id);
+                this.db.prepare(`UPDATE ${toTable} SET digipogs = digipogs + ? WHERE id = ?`).run(taxed, to.id);
             }
             for (const [itemId, qty] of Object.entries(offer)) {
                 if (itemId === "0") continue;
@@ -197,4 +206,4 @@ class MockFormbar {
     }
 }
 
-module.exports = { MockFormbar, DEMO_PIN };
+module.exports = { MockFormbar, DEMO_PIN, POOL_PIN };
