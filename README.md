@@ -53,6 +53,10 @@ npm start                # http://localhost:8000
 
 The sign-in button sends shoppers to the OAuth consent page on the Formbar RC web client, `https://formbeta.yorktechapps.com/oauth/authorize` (`formbarOauthUrl` in `config.js`), asking for the scopes in `oauthScopes`. Formbar signs them in if needed, then returns an authorization code to Fbay's callback. Fbay validates the one-time state, exchanges the code server-to-server, and keeps the access and refresh tokens on the server. The Formbar password is entered only on Formbar's own page; it is never posted to Fbay. The browser receives only an HttpOnly session cookie. Production deployments must use HTTPS and a random `SESSION_SECRET` of at least 32 characters.
 
+## Mascot
+
+Every page shows the mascot from `/img/mascot`. To use a different one, put the image (SVG, PNG or WebP, ideally with a transparent background) in `public/img`, set `mascotImage` in `config.js` to its file name, and restart Fbay.
+
 ## Your data
 
 Fbay keeps everything (listings, bids, offers, deliveries, feedback, bans and sign-ins) in one SQLite database, **outside the app folder**: `~/.fbay/fbay.db` by default, or `FBAY_DATA_DIR`/`DATABASE_PATH` if set. Updating Fbay, whether by pulling, re-cloning or cleaning the folder, never touches it. This matters because listed items sit in Fbay's escrow account on Formbar, and the database is the only record of whose they are.

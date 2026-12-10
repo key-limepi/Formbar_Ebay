@@ -125,6 +125,12 @@ async function main() {
         }),
         (req, res) => res.status(404).end()
     );
+    // The mascot, from mascotImage in config.js. Only a file name inside public/img is accepted.
+    const mascotFile = path.join(__dirname, "public", "img", path.basename(String(appConfig.mascotImage || "fbay-mascot.svg")));
+    app.get("/img/mascot", (req, res) => {
+        res.set({ "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" });
+        res.sendFile(mascotFile, (err) => err && !res.headersSent && res.status(404).end());
+    });
     app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"] }));
     app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 

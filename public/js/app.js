@@ -451,7 +451,7 @@ function miniCard(l) {
 async function renderHome() {
     chrome({ title: "Home", back: null, header: false });
     view.innerHTML = `<div class="home">
-        <div class="hero"><img class="logo" src="/img/fbay-logo.svg" alt="fbay"><img class="mascot" src="/img/fbay-mascot.svg" alt=""></div>
+        <div class="hero"><img class="logo" src="/img/fbay-logo.svg" alt="fbay"><img class="mascot" src="/img/mascot" alt=""></div>
         <p class="tagline">${state.user ? `Welcome back, ${esc(state.user.displayName)}!` : "The marketplace for your Formbar inventory"}</p>
         ${state.config.tradingEnabled ? "" : `<div class="panel" style="text-align:center;max-width:560px"><b>Buying and selling are switched off for now.</b><br><span class="muted">Fbay's escrow account on Formbar hasn't been set up yet.</span></div>`}
         ${state.toPay ? `<a class="panel home-alert" href="#/my/buying"><b>${state.toPay} ${state.toPay === 1 ? "item is" : "items are"} waiting for you to pay.</b> Pay now in My Fbay ›</a>` : ""}
@@ -520,8 +520,8 @@ async function renderShop(params) {
                 data.listings.length
                     ? data.listings.map(listingCard).join("")
                     : search
-                      ? `<div class="empty"><img class="mascot small" src="/img/fbay-mascot.svg" alt=""><br>No listings match “${esc(search)}”.<br><button class="btn" style="margin-top:14px" id="clear-search">Clear search</button></div>`
-                      : `<div class="empty"><img class="mascot small" src="/img/fbay-mascot.svg" alt=""><br>Nothing here yet.<br><a class="btn" style="margin-top:14px" href="#/sell">Sell something</a></div>`
+                      ? `<div class="empty"><img class="mascot small" src="/img/mascot" alt=""><br>No listings match “${esc(search)}”.<br><button class="btn" style="margin-top:14px" id="clear-search">Clear search</button></div>`
+                      : `<div class="empty"><img class="mascot small" src="/img/mascot" alt=""><br>Nothing here yet.<br><a class="btn" style="margin-top:14px" href="#/sell">Sell something</a></div>`
             }</div>
         </div>
         ${pager}`;
@@ -825,7 +825,7 @@ async function renderCart() {
         right: ready.length ? `<button class="btn primary big" id="cart-buy-top" data-sfx="select">Buy All (${ready.length})</button>` : "",
     });
     if (!cart.items.length) {
-        view.innerHTML = `<div class="empty"><img class="mascot small" src="/img/fbay-mascot.svg" alt=""><br>Your cart is empty.<br>Add Buy It Now items to your cart and buy them all at once.<br><a class="btn" style="margin-top:14px" href="#/shop?type=sale">Shop Buy It Now</a></div>`;
+        view.innerHTML = `<div class="empty"><img class="mascot small" src="/img/mascot" alt=""><br>Your cart is empty.<br>Add Buy It Now items to your cart and buy them all at once.<br><a class="btn" style="margin-top:14px" href="#/shop?type=sale">Shop Buy It Now</a></div>`;
         return;
     }
     const sellers = new Set(ready.map((i) => i.seller.id)).size;
@@ -1618,7 +1618,7 @@ async function renderLogin(params) {
     const message = params.get("error");
     const enabled = Boolean(state.config?.formbarLoginEnabled);
     view.innerHTML = `<div class="login">
-        <div class="hero"><img class="logo" src="/img/fbay-logo.svg" alt="fbay"><img class="mascot" src="/img/fbay-mascot.svg" alt=""></div>
+        <div class="hero"><img class="logo" src="/img/fbay-logo.svg" alt="fbay"><img class="mascot" src="/img/mascot" alt=""></div>
         <h2 style="font-weight:500">Sign in with Formbar</h2>
         <p class="muted">Continue to Formbar's official Release Candidate sign-in page. Fbay never asks for or receives your Formbar password.</p>
         ${message ? `<div class="panel login-message" role="alert">${esc(message)}</div>` : ""}
