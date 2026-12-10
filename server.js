@@ -39,7 +39,7 @@ async function main() {
         db,
         formbar,
         taxPercent: process.env.FBAY_TAX_PERCENT ?? 10,
-        taxPoolId: process.env.FBAY_TAX_POOL_ID ?? 73,
+        taxPoolId: process.env.FBAY_TAX_POOL_ID ?? 77,
         paymentHours: process.env.FBAY_PAYMENT_HOURS ?? 24,
     });
     if (escrow) market.rememberUser(escrow.id, escrow.displayName);

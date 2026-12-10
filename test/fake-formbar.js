@@ -8,7 +8,7 @@ const { FormbarError } = require("../lib/formbar");
  */
 
 const DEMO_PIN = "1234";
-const POOL_PIN = "7373";
+const POOL_PIN = "7777";
 
 const DEMO_USERS = [
     { id: 1, displayName: "Fbay Escrow", digipogs: 0 },
@@ -76,7 +76,7 @@ class MockFormbar {
             for (const i of DEMO_ITEMS) addItem.run(i.id, i.name, i.description, i.stack_size);
             const addInv = this.db.prepare("INSERT INTO mock_inventory (user_id, item_id, quantity) VALUES (?, ?, ?)");
             for (const [userId, itemId, qty] of DEMO_INVENTORY) addInv.run(userId, itemId, qty);
-            this.db.prepare("INSERT INTO mock_pools (id, digipogs, pin) VALUES (73, 0, ?)").run(POOL_PIN);
+            this.db.prepare("INSERT INTO mock_pools (id, digipogs, pin) VALUES (77, 0, ?)").run(POOL_PIN);
         }
         return this.me("demo-1");
     }

@@ -6,7 +6,7 @@ const { Market } = require("../lib/market");
 
 // The mock applies Formbar RC's 10% transfer tax to every digipog credit, like the real server.
 const afterFormbarTax = (n) => (Math.floor(n * 0.9) > 1 ? Math.floor(n * 0.9) : 1);
-const TAX_POOL = 73;
+const TAX_POOL = 77;
 
 /**
  * Fresh in-memory market with demo data.
@@ -35,7 +35,7 @@ const poolPogs = (formbar, id) => formbar.db.prepare("SELECT digipogs FROM mock_
 const pogs = (formbar, id) => formbar.db.prepare("SELECT digipogs FROM mock_users WHERE id = ?").get(id).digipogs;
 const qty = (formbar, userId, itemId) => formbar.db.prepare("SELECT quantity FROM mock_inventory WHERE user_id = ? AND item_id = ?").get(userId, itemId)?.quantity ?? 0;
 
-test("buy it now: item via escrow, 90% to seller, 10% sales tax to pool 73", async () => {
+test("buy it now: item via escrow, 90% to seller, 10% sales tax to pool 77", async () => {
     const { market, formbar, users } = await setup();
     const listing = await market.createListing(users[2], { type: "sale", itemId: 4, quantity: 1, price: 450, pin: "1234" });
     assert.equal(qty(formbar, 2, 4), 0);
