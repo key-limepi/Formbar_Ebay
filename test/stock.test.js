@@ -154,3 +154,13 @@ test("photo limits and search errors", async () => {
         /must be a list/
     );
 });
+
+test("a slow library gets a clear message", async () => {
+    const slow = async () => {
+        const err = new Error("The operation was aborted due to timeout");
+        err.name = "TimeoutError";
+        throw err;
+    };
+    const { stock } = await setup({ fetchImpl: slow });
+    await assert.rejects(stock.search("chest"), (err) => err.status === 504 && /taking too long/.test(err.message));
+});

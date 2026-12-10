@@ -211,7 +211,7 @@ function pickStockPhoto(query, takenIds) {
                     if (!q) return;
                     page = 1;
                     photos = [];
-                    results.innerHTML = `<div class="empty">${SPINNER}Searching...</div>`;
+                    results.innerHTML = `<div class="empty">${SPINNER}Searching...<br><span class="muted" style="font-size:14px">New searches can take a few seconds.</span></div>`;
                 } else {
                     page += 1;
                     const btn = results.querySelector("#stock-more");
