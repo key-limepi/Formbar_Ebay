@@ -166,6 +166,23 @@ export function feedbackBadge(fb) {
     return `<span class="stars">(${fb.score} ${icon("star", { size: 13 })})</span> <span class="muted">${pct}</span>${unpaid}`;
 }
 
+function shuffledDigits() {
+    const digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    const random = new Uint32Array(1);
+    for (let i = digits.length - 1; i > 0; i--) {
+        const range = i + 1;
+        const limit = Math.floor(0x100000000 / range) * range;
+        let value;
+        do {
+            crypto.getRandomValues(random);
+            value = random[0];
+        } while (value >= limit);
+        const j = value % range;
+        [digits[i], digits[j]] = [digits[j], digits[i]];
+    }
+    return digits;
+}
+
 /**
  * Show a toast in the corner.
  * @param {string} title
@@ -273,7 +290,8 @@ export async function errorDialog(message, title = "An error has occurred.") {
  */
 export function pinPad(subtitle = "Enter your Formbar PIN to confirm.") {
     let pin = "";
-    const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "back"];
+    const digits = shuffledDigits();
+    const keys = [...digits.slice(0, 9), "clear", digits[9], "back"];
     return dialog({
         title: "Enter PIN",
         body: `<p class="muted">${esc(subtitle)}</p>
@@ -318,8 +336,7 @@ export function pinPad(subtitle = "Enter your Formbar PIN to confirm.") {
             });
             const onKey = (e) => {
                 if (!root.isConnected) return document.removeEventListener("keydown", onKey);
-                if (/^\d$/.test(e.key)) press(e.key);
-                else if (e.key === "Backspace") press("back");
+                if (e.key === "Backspace") press("back");
                 else if (e.key === "Enter" && pin.length >= 4) close(pin);
             };
             document.addEventListener("keydown", onKey);
