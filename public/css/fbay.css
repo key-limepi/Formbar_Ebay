@@ -1527,7 +1527,6 @@ table.simple th {
 .mascot {
     width: min(140px, 26vw);
     height: auto;
-    animation: mascot-bob 2.4s ease-in-out infinite;
 }
 
 .mascot.small {
@@ -1535,21 +1534,6 @@ table.simple th {
     margin-bottom: 4px;
 }
 
-@keyframes mascot-bob {
-    0%,
-    100% {
-        transform: translateY(0) rotate(-2deg);
-    }
-    50% {
-        transform: translateY(-8px) rotate(2deg);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .mascot {
-        animation: none;
-    }
-}
 
 .splash .wii-spinner {
     margin: 0 auto;
