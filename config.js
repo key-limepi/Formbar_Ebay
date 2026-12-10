@@ -14,5 +14,5 @@ module.exports = {
     oauthScopes: "app.profile.read app.digipogs.read app.digipogs.transfer",
     // The mascot picture: a file in public/img (SVG, PNG or WebP). Every page loads it from
     // /img/mascot, so swapping the mascot only means changing this name and restarting Fbay.
-    mascotImage: "fbay-mascot.svg",
+    mascotImage: "fbay-mascot.png",
 };
