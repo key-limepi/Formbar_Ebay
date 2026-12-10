@@ -34,27 +34,30 @@
 
         <div id="app">
             <header class="topbar">
-                <h1 class="page-title" id="page-title"></h1>
-                <button class="icon-btn hidden" id="btn-notifications" title="Notifications" aria-label="Notifications" data-sfx="none">
-                    <svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5-6.7V3.5a2 2 0 0 0-4 0v.8A7 7 0 0 0 5 11v5l-2 2v1h18v-1z" /></svg>
-                    <span class="badge hidden" id="badge-notifications"></span>
-                </button>
-                <button class="icon-btn hidden" id="btn-cart" title="Cart" aria-label="Cart">
-                    <span id="cart-icon"></span>
-                    <span class="badge hidden" id="badge-cart"></span>
-                </button>
-                <button class="icon-btn sound-toggle" id="btn-sound" title="Sound on/off" aria-label="Sound on/off"></button>
-                <button class="icon-btn" id="btn-settings" title="Settings" aria-label="Settings"></button>
-                <button class="icon-btn" id="btn-help" title="Help" aria-label="Help">?</button>
+                <a class="brand" href="#/" title="Fbay home" data-sfx="homeClose"><img class="mini-logo" src="/img/fbay-logo.svg" alt="fbay home" /></a>
+                <nav class="mainnav" id="mainnav" aria-label="Main menu"></nav>
+                <div class="topbar-right">
+                    <div class="points" id="points"></div>
+                    <button class="icon-btn hidden" id="btn-notifications" title="Notifications" aria-label="Notifications" data-sfx="none">
+                        <svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5-6.7V3.5a2 2 0 0 0-4 0v.8A7 7 0 0 0 5 11v5l-2 2v1h18v-1z" /></svg>
+                        <span class="badge hidden" id="badge-notifications"></span>
+                    </button>
+                    <button class="icon-btn hidden" id="btn-cart" title="Cart" aria-label="Cart">
+                        <span id="cart-icon"></span>
+                        <span class="badge hidden" id="badge-cart"></span>
+                    </button>
+                    <button class="icon-btn sound-toggle" id="btn-sound" title="Sound on/off" aria-label="Sound on/off"></button>
+                    <button class="icon-btn" id="btn-settings" title="Settings" aria-label="Settings"></button>
+                    <button class="icon-btn" id="btn-help" title="How Fbay works" aria-label="How Fbay works">?</button>
+                </div>
+                <div class="drawer hidden" id="drawer"></div>
             </header>
-            <div class="dotted"></div>
-            <div class="drawer hidden" id="drawer"></div>
-            <main id="view"></main>
-            <footer class="bottombar">
+            <div class="pagehead">
                 <div class="left" id="bar-left"></div>
-                <div class="points" id="points"></div>
+                <h1 class="page-title" id="page-title"></h1>
                 <div class="right" id="bar-right"></div>
-            </footer>
+            </div>
+            <main id="view"></main>
         </div>
         <div id="toasts"></div>
         <script type="module" src="/js/app.js"></script>

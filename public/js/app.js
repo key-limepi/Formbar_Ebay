@@ -98,31 +98,53 @@ function renderChromeStatus() {
     const cb = $("#badge-cart");
     cb.textContent = state.cartCount > 9 ? "9+" : state.cartCount;
     cb.classList.toggle("hidden", !state.cartCount);
-    $("#points").innerHTML = signedIn
-        ? `<div class="amount">${fmt(state.digipogs)}</div><div class="label">Digipogs</div>`
-        : "";
+    $("#points").innerHTML = signedIn ? `<span class="amount">${fmt(state.digipogs)}</span> <span class="label">digipogs</span>` : "";
+    $("#points").title = signedIn ? "Your Formbar digipogs" : "";
     $("#btn-sound").innerHTML = icon(sfx.isMuted() ? "mute" : "speaker", { size: 30 });
 }
 
+/** The main menu, always at the top. `match` lists the pages that count as being in that section. */
+const NAV = [
+    { href: "#/", label: "Home", match: [""] },
+    { href: "#/shop", label: "Shop", match: ["shop", "listing", "cart", "user"] },
+    { href: "#/sell", label: "Sell", match: ["sell"], signedIn: true },
+    { href: "#/my", label: "My Fbay", match: ["my"], signedIn: true },
+    { href: "#/admin", label: "Admin", match: ["admin"], admin: true },
+];
+
+/** Draw the main menu with the current section highlighted. */
+function renderNav() {
+    const section = (location.hash || "#/").slice(2).split(/[/?]/)[0];
+    const links = NAV.filter((n) => (!n.signedIn || state.user) && (!n.admin || state.user?.admin)).map((n) => {
+        const badge = n.href === "#/my" && state.toPay ? ` <span class="nav-badge" title="${state.toPay} waiting for you to pay">${state.toPay}</span>` : "";
+        return `<a class="navlink${n.match.includes(section) ? " active" : ""}" href="${n.href}"${n.match.includes(section) ? ' aria-current="page"' : ""}>${esc(n.label)}${badge}</a>`;
+    });
+    if (!state.user && section !== "login") links.push(`<a class="navlink signin" href="#/login">Sign In</a>`);
+    $("#mainnav").innerHTML = links.join("");
+}
+
 /**
- * Set the title and the footer buttons for the current screen.
+ * Set the page header for the current screen: a Back link, the title, and the page's main action.
+ * The Fbay logo and the main menu are always in the top bar.
  * @param {Object} opts
  * @param {string} opts.title
- * @param {boolean} [opts.logo] - Show the mini logo before the title.
- * @param {string|Function|null} [opts.back] - Hash to go back to, or a handler.
+ * @param {string|Function|null} [opts.back] - Hash to go back to, or a handler. null for no Back link.
  * @param {string} [opts.backLabel]
  * @param {string} [opts.left] - Extra HTML for the left side.
- * @param {string} [opts.right] - HTML for the right side.
+ * @param {string} [opts.right] - The page's main action(s).
+ * @param {boolean} [opts.header] - false to hide the page header (the home page has its own).
  */
-function chrome({ title, logo = true, back = "#/", backLabel = "Back", left = "", right = "" }) {
-    $("#page-title").innerHTML = `${logo ? `<a href="#/" data-sfx="homeClose" title="Fbay home"><img class="mini-logo" src="/img/fbay-logo.svg" alt="fbay"></a>` : ""}<span>${esc(title)}</span>`;
+function chrome({ title, back = "#/", backLabel = "Back", left = "", right = "", header = true }) {
+    $("#page-title").textContent = title;
+    document.querySelector(".pagehead").classList.toggle("hidden", !header);
     document.title = `${title} - Fbay`;
     const leftEl = $("#bar-left");
-    leftEl.innerHTML = (back ? `<button class="btn back" id="bar-back" data-sfx="close">${esc(backLabel)}</button>` : "") + left;
+    leftEl.innerHTML = (back ? `<button class="btn back" id="bar-back" data-sfx="close"><span aria-hidden="true">‹</span> ${esc(backLabel)}</button>` : "") + left;
     if (back) {
         $("#bar-back").onclick = () => (typeof back === "function" ? back() : (location.hash = back));
     }
     $("#bar-right").innerHTML = right;
+    renderNav();
     renderChromeStatus();
 }
 
@@ -427,20 +449,17 @@ function miniCard(l) {
 /* Screens */
 
 async function renderHome() {
-    chrome({ title: "Fbay Channel", logo: false, back: state.user ? signOut : null, backLabel: "Sign Out" });
+    chrome({ title: "Home", back: null, header: false });
     view.innerHTML = `<div class="home">
         <img class="logo" src="/img/fbay-logo.svg" alt="fbay">
         <p class="tagline">${state.user ? `Welcome back, ${esc(state.user.displayName)}!` : "The marketplace for your Formbar inventory"}</p>
         ${state.config.tradingEnabled ? "" : `<div class="panel" style="text-align:center;max-width:560px"><b>Buying and selling are switched off for now.</b><br><span class="muted">Fbay's escrow account on Formbar hasn't been set up yet.</span></div>`}
+        ${state.toPay ? `<a class="panel home-alert" href="#/my/buying"><b>${state.toPay} ${state.toPay === 1 ? "item is" : "items are"} waiting for you to pay.</b> Pay now in My Fbay ›</a>` : ""}
         <a class="btn big primary start" href="#/shop" data-sfx="select">Start Shopping</a>
         <div class="home-grid">
             <a class="btn home-tile" href="#/shop?type=sale"><span class="ico">${icon("cart", { size: 44 })}</span>Buy It Now<small>Fixed price items</small></a>
             <a class="btn home-tile" href="#/shop?type=auction&sort=ending"><span class="ico">${icon("gavel", { size: 44 })}</span>Auctions<small>Bid to win</small></a>
             <a class="btn home-tile" href="#/shop?type=trade"><span class="ico">${icon("swap", { size: 44 })}</span>Trades<small>Swap items</small></a>
-            <a class="btn home-tile" href="#/sell"><span class="ico">${icon("tag", { size: 44 })}</span>Sell an Item<small>From your inventory</small></a>
-            <a class="btn home-tile" href="#/my${state.toPay ? "/buying" : ""}" style="position:relative"><span class="ico">${icon("user", { size: 44 })}</span>My Fbay<small>${state.toPay ? `<b style="color:var(--bad)">${state.toPay} waiting for payment</b>` : "Selling, buying, deliveries"}</small>${state.toPay ? `<span class="badge">${state.toPay}</span>` : ""}</a>
-            <a class="btn home-tile" href="#/settings"><span class="ico">${icon("gear", { size: 44 })}</span>Settings<small>Dark mode, music, sound</small></a>
-            ${state.user?.admin ? `<a class="btn home-tile admin-home-tile" href="#/admin"><span class="ico">${icon("star", { size: 44 })}</span>Admin Panel<small>Marketplace overview and tools</small></a>` : ""}
         </div>
         <div class="ending-strip" id="home-ending"></div>
         <div class="ending-strip" id="home-new"></div>
@@ -462,7 +481,7 @@ async function renderShop(params) {
     const titles = { "": "Popular Listings", sale: "Buy It Now", auction: "Auctions", trade: "Trades" };
     const title = search ? `Search: ${search}` : titles[type] || "Shop";
 
-    const q = new URLSearchParams({ type, search, category, sort, page, pageSize: 5 });
+    const q = new URLSearchParams({ type, search, category, sort, page, pageSize: 10 });
     const data = await api("GET", `/listings?${q}`);
     const go = (changes) => {
         const next = new URLSearchParams({ type, search, category, sort, page: 1, ...changes });
@@ -470,13 +489,16 @@ async function renderShop(params) {
         location.hash = `#/shop?${next}`;
     };
 
-    chrome({
-        title,
-        back: "#/",
-        right: `<span class="page-indicator">${data.page}/${data.pages}</span><button class="arrow-btn big right" id="next-page" data-sfx="page" aria-label="Next page" ${data.page >= data.pages ? "disabled" : ""}></button>`,
-    });
+    chrome({ title, back: null });
 
-    const thumbH = 100 / data.pages;
+    const pager =
+        data.pages > 1
+            ? `<nav class="pager" aria-label="Pages">
+                <button class="btn" id="page-prev" data-sfx="pageShort" ${data.page <= 1 ? "disabled" : ""}><span aria-hidden="true">‹</span> Previous</button>
+                <span class="pager-info">Page ${data.page} of ${data.pages}</span>
+                <button class="btn" id="page-next" data-sfx="pageShort" ${data.page >= data.pages ? "disabled" : ""}>Next <span aria-hidden="true">›</span></button>
+            </nav>`
+            : "";
     view.innerHTML = `
         <div class="filters">
             <div class="tabs">${Object.entries({ "": "All", sale: "Buy It Now", auction: "Auctions", trade: "Trades" })
@@ -501,12 +523,8 @@ async function renderShop(params) {
                       ? `<div class="empty"><span class="ico">${icon("search", { size: 44 })}</span>No listings match “${esc(search)}”.<br><button class="btn" style="margin-top:14px" id="clear-search">Clear search</button></div>`
                       : `<div class="empty"><span class="ico">${icon("search", { size: 44 })}</span>Nothing here yet.<br><a class="btn" style="margin-top:14px" href="#/sell">Sell something</a></div>`
             }</div>
-            <div class="list-rail">
-                <button class="arrow-btn" id="rail-up" data-sfx="pageShort" aria-label="Previous page" ${data.page <= 1 ? "disabled" : ""}></button>
-                <div class="track"><div class="thumb" style="top:${(data.page - 1) * thumbH}%;height:${thumbH}%"></div></div>
-                <button class="arrow-btn down" id="rail-down" data-sfx="pageShort" aria-label="Next page" ${data.page >= data.pages ? "disabled" : ""}></button>
-            </div>
-        </div>`;
+        </div>
+        ${pager}`;
 
     view.querySelectorAll(".tab").forEach((b) => (b.onclick = () => go({ type: b.dataset.type, sort: b.dataset.type === "auction" ? "ending" : sort === "ending" ? "popular" : sort })));
     $("#search-form").onsubmit = (e) => {
@@ -517,9 +535,8 @@ async function renderShop(params) {
     $("#category").onchange = (e) => go({ category: e.target.value });
     $("#sort").onchange = (e) => go({ sort: e.target.value });
     const toPage = (p) => go({ page: p });
-    $("#rail-up").onclick = () => toPage(data.page - 1);
-    $("#rail-down").onclick = () => toPage(data.page + 1);
-    $("#next-page").onclick = () => toPage(data.page + 1);
+    $("#page-prev") && ($("#page-prev").onclick = () => toPage(data.page - 1));
+    $("#page-next") && ($("#page-next").onclick = () => toPage(data.page + 1));
 }
 
 async function renderListing(id) {
@@ -1062,7 +1079,7 @@ async function tradeOfferFlow(l) {
 async function renderSell() {
     if (!requireLogin()) return;
     if (!state.config.tradingEnabled) {
-        chrome({ title: "Sell an Item", back: "#/" });
+        chrome({ title: "Sell an Item", back: null });
         view.innerHTML = `<div class="empty"><span class="ico">${icon("warning", { size: 44 })}</span>Selling is switched off until Fbay's escrow account on Formbar is set up.</div>`;
         return;
     }
@@ -1080,7 +1097,7 @@ async function renderSell() {
     };
 
     if (s.step === 1) {
-        chrome({ title: "Sell: Choose an Item", back });
+        chrome({ title: "Sell · Step 1 of 3: Choose an item", back: null });
         view.innerHTML = `${stepBar}<div class="empty">${SPINNER}Loading your inventory...</div>`;
         const { items } = await api("GET", "/inventory");
         s.inventory = items;
@@ -1100,7 +1117,7 @@ async function renderSell() {
                 })
         );
     } else if (s.step === 2) {
-        chrome({ title: "Sell: How?", back });
+        chrome({ title: "Sell · Step 2 of 3: How to sell", back });
         view.innerHTML = `${stepBar}<div class="row" style="margin-bottom:18px">${art(s.item, { qty: s.item.quantity })}<div><h2 style="margin:0">${esc(s.item.name)}</h2><div class="muted">${esc(s.item.description)}</div></div></div>
             <div class="type-pick">
                 <button class="btn" data-type="sale"><span class="ico">${icon("cart", { size: 56 })}</span>Buy It Now<small>Set a price. First buyer gets it. You can allow offers too.</small></button>
@@ -1117,7 +1134,7 @@ async function renderSell() {
         );
     } else {
         const it = s.item;
-        chrome({ title: `Sell: ${TYPE_LABELS[s.type]}`, back, right: `<button class="btn primary big" id="sell-next" data-sfx="select">Next</button>` });
+        chrome({ title: `Sell · Step 3 of 3: ${TYPE_LABELS[s.type]} details`, back, right: `<button class="btn primary" id="sell-next" data-sfx="select">List Item</button>` });
         const typeFields = {
             sale: `<label>Price (digipogs)<input class="field" name="price" type="number" min="1" value="100"></label>
                 <label class="check"><input type="checkbox" name="acceptOffers" checked> Accept offers (Best Offer)</label>`,
@@ -1205,7 +1222,7 @@ async function renderMy(tab = "selling") {
     if (!requireLogin()) return;
     const data = await api("GET", "/my");
     const tabs = { selling: "Selling", buying: `Buying${data.toPay.length ? ` (${data.toPay.length} to pay)` : ""}`, offers: `Offers${data.offersReceived.length ? ` (${data.offersReceived.length})` : ""}`, watching: "Watching", deliveries: "Deliveries", feedback: "Feedback" };
-    chrome({ title: "My Fbay", back: "#/", right: `<a class="btn" href="#/sell">+ Sell</a>` });
+    chrome({ title: "My Fbay", back: null });
     const cards = (list, empty) => (list.length ? `<div class="listing-list">${list.map(listingCard).join("")}</div>` : `<div class="empty">${empty}</div>`);
     let body = "";
     if (tab === "selling") {
@@ -1473,7 +1490,7 @@ async function loadAdminActivity() {
 
 async function renderAdminDashboard() {
     if (!requireLogin()) return;
-    chrome({ title: "Admin Panel", back: "#/", right: ANNOUNCE_BUTTON });
+    chrome({ title: "Admin Panel", back: null, right: ANNOUNCE_BUTTON });
     if (!state.user?.admin) {
         view.innerHTML = `<div class="empty"><span class="ico">${icon("warning", { size: 44 })}</span>This Formbar account is not authorized to open the admin panel.</div>`;
         return;
@@ -1793,7 +1810,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
     if (!tabs[tab]) tab = "overview";
     if (tab === "overview") return renderAdminDashboard();
     const reload = () => renderAdmin(tab, params);
-    chrome({ title: "Admin Panel", back: "#/", right: ANNOUNCE_BUTTON });
+    chrome({ title: "Admin Panel", back: null, right: ANNOUNCE_BUTTON });
     let body = "";
 
     if (tab === "listings") {
@@ -1919,7 +1936,7 @@ window.addEventListener("hashchange", () => {
     lastHash = location.hash;
     if (!location.hash.startsWith("#/sell") && state.sell) state.sell = null;
     if (prev.startsWith("#/shop") && location.hash.startsWith("#/shop")) sfx.play("pageShort");
-    view.scrollTop = 0;
+    window.scrollTo(0, 0);
     render();
 });
 

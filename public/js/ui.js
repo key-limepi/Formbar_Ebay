@@ -373,3 +373,8 @@ export function payloadText(payload, names = {}) {
         .map(([k, v]) => (k === "0" ? pogs(v) : `${fmt(v)}x ${names[k] || `Item #${k}`}`))
         .join(" + ");
 }
+
+// While a dialog is open, the page behind it doesn't scroll, so there is only ever one scroll bar.
+new MutationObserver(() => {
+    document.documentElement.classList.toggle("modal-open", Boolean(document.querySelector("body > .overlay")));
+}).observe(document.body, { childList: true });

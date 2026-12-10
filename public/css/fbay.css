@@ -25,15 +25,53 @@
 html,
 body {
     margin: 0;
-    height: 100%;
+    min-height: 100%;
     color: var(--wii-text);
+}
+
+/* While a dialog is open the page behind it stays still (one scroll bar at a time). */
+html.modal-open,
+html.modal-open body,
+body:has(> .splash:not(.done)) {
+    overflow: hidden;
+}
+
+.pagehead.hidden {
+    display: none;
+}
+
+.nav-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    margin-left: 4px;
+    border-radius: 999px;
+    background: var(--bad);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    vertical-align: 2px;
+}
+
+.home-alert {
+    display: block;
+    width: min(560px, 100%);
+    box-sizing: border-box;
+    text-align: center;
+    text-decoration: none;
+    color: var(--bad);
+    border-color: var(--bad);
 }
 
 body {
     background:
         repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.025) 0 1px, transparent 1px 4px),
         linear-gradient(#ffffff, #eef0f1);
-    overflow: hidden;
+    background-attachment: fixed;
+    overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
 }
 
@@ -63,7 +101,7 @@ button {
 
 /* App frame */
 #app {
-    height: 100%;
+    min-height: 100vh;
     max-width: 1100px;
     margin: 0 auto;
     display: flex;
@@ -71,96 +109,124 @@ button {
     position: relative;
 }
 
+/* Top bar: logo in the corner, the main menu and your account, on every page. */
 .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 22px 28px 0;
-    min-height: 92px;
+    gap: 18px;
+    padding: 10px 24px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(6px);
+    border-bottom: 3px dotted #c9c9c9;
 }
 
-.topbar .page-title {
-    font-size: 34px;
-    font-weight: 500;
-    color: #555;
-    letter-spacing: 0.5px;
-    margin: 0;
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+.topbar .brand {
+    flex: none;
     display: flex;
     align-items: center;
-    gap: 14px;
 }
 
 .topbar .mini-logo {
-    height: 46px;
+    height: 40px;
     width: auto;
+    display: block;
+}
+
+.mainnav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.navlink {
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 17px;
+    font-weight: 700;
+    color: #555;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.navlink:hover {
+    background: var(--accent-soft);
+    color: var(--accent-deep);
+}
+
+.navlink.active {
+    background: var(--accent);
+    color: #fff;
+}
+
+.navlink.signin {
+    border: 2px solid var(--accent);
+    color: var(--accent);
+}
+
+.topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     flex: none;
 }
 
-.dotted {
-    height: 0;
-    margin: 12px 20px 0;
-    border-top: 3px dotted #c9c9c9;
+/* Page header: Back link, the page title, and the page's main action. */
+.pagehead {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 28px 4px;
+    min-height: 48px;
+}
+
+.pagehead .page-title {
+    font-size: 28px;
+    font-weight: 600;
+    color: #555;
+    margin: 0;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.pagehead .left,
+.pagehead .right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+}
+
+.pagehead .left:empty,
+.pagehead .right:empty {
+    display: none;
 }
 
 main#view {
     flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding: 18px 28px 24px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--accent) #e4e4e4;
-}
-
-/* Bottom bar like the Wii Shop footer */
-.bottombar {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    padding: 12px 28px 18px;
-    gap: 16px;
-    position: relative;
-}
-
-.bottombar::before {
-    content: "";
-    position: absolute;
-    left: 20px;
-    right: 20px;
-    top: 0;
-    border-top: 3px dotted #c9c9c9;
-}
-
-.bottombar .left {
-    display: flex;
-    gap: 12px;
-}
-
-.bottombar .right {
-    display: flex;
-    justify-content: flex-end;
-    gap: 12px;
-    align-items: center;
+    padding: 14px 28px 40px;
 }
 
 .points {
-    text-align: center;
-    line-height: 1.05;
-    min-width: 150px;
+    white-space: nowrap;
+    margin-right: 4px;
 }
 
 .points .amount {
     color: var(--accent);
-    font-size: 26px;
-    font-weight: 700;
+    font-size: 18px;
+    font-weight: 800;
 }
 
 .points .label {
     color: #666;
-    font-size: 17px;
+    font-size: 14px;
 }
 
 .page-indicator {
@@ -168,6 +234,20 @@ main#view {
     color: #666;
     min-width: 50px;
     text-align: center;
+}
+
+/* Shop pages */
+.pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin-top: 16px;
+}
+
+.pager-info {
+    font-weight: 700;
+    color: #666;
 }
 
 /* Buttons */
@@ -248,9 +328,9 @@ main#view {
 }
 
 .btn.back {
-    min-width: 170px;
-    font-size: 22px;
-    min-height: 68px;
+    min-height: 40px;
+    padding: 6px 16px;
+    font-size: 16px;
 }
 
 /* Square cyan arrow buttons */
@@ -313,12 +393,12 @@ main#view {
 }
 
 .icon-btn {
-    width: 62px;
-    height: 62px;
-    border-radius: 14px;
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
     border: 3px solid var(--accent);
     background: #fff;
-    font-size: 28px;
+    font-size: 22px;
     font-weight: 800;
     color: var(--accent);
     position: relative;
@@ -337,8 +417,8 @@ main#view {
 }
 
 .icon-btn svg {
-    width: 30px;
-    height: 30px;
+    width: 24px;
+    height: 24px;
     fill: var(--accent);
 }
 
@@ -363,40 +443,12 @@ main#view {
 /* Listing list (Popular Titles style) */
 .list-shell {
     display: grid;
-    grid-template-columns: 1fr 70px;
+    grid-template-columns: 1fr;
     gap: 14px;
     border: 3px solid var(--accent-soft);
     border-radius: 18px;
     background: rgba(255, 255, 255, 0.85);
     padding: 12px;
-    min-height: 420px;
-}
-
-.list-rail {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-}
-
-.list-rail .track {
-    flex: 1;
-    width: 56px;
-    border-radius: 10px;
-    background: #e3e3e3;
-    position: relative;
-    overflow: hidden;
-}
-
-.list-rail .thumb {
-    position: absolute;
-    left: 0;
-    right: 0;
-    background: #c4c4c4;
-    border-radius: 10px;
-    transition:
-        top 0.25s ease,
-        height 0.25s ease;
 }
 
 .listing-list {
@@ -1374,8 +1426,8 @@ table.simple th {
 /* Notifications drawer */
 .drawer {
     position: absolute;
-    top: 92px;
-    right: 28px;
+    top: calc(100% + 8px);
+    right: 24px;
     width: min(420px, 90vw);
     max-height: 70vh;
     overflow-y: auto;
@@ -1605,24 +1657,33 @@ table.simple th {
     .form-grid {
         grid-template-columns: 1fr;
     }
-    .topbar .page-title {
-        font-size: 24px;
+    .pagehead .page-title {
+        font-size: 22px;
     }
-    .bottombar {
-        grid-template-columns: auto 1fr auto;
-        padding: 10px 12px 14px;
+    .topbar {
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        padding: 8px 12px;
     }
-    .btn.back {
-        min-width: 110px;
+    .mainnav {
+        order: 3;
+        flex-basis: 100%;
+    }
+    .navlink {
+        padding: 6px 12px;
+        font-size: 15px;
+    }
+    .topbar-right {
+        margin-left: auto;
+    }
+    .pagehead {
+        padding: 14px 14px 0;
     }
     main#view {
-        padding: 14px;
+        padding: 12px 14px 32px;
     }
     .list-shell {
         grid-template-columns: 1fr;
-    }
-    .list-rail {
-        display: none;
     }
     .listing-card {
         grid-template-columns: 96px 1fr;
@@ -2074,7 +2135,7 @@ table.simple th {
         radial-gradient(circle at 50% 40%, #2a2338, #131019);
 }
 
-:root[data-theme="dark"] .topbar .page-title,
+:root[data-theme="dark"] .pagehead .page-title,
 :root[data-theme="dark"] .listing-card .title,
 :root[data-theme="dark"] .listing-card .price,
 :root[data-theme="dark"] .detail h2,
@@ -2100,10 +2161,26 @@ table.simple th {
     color: #b9b2c9;
 }
 
-:root[data-theme="dark"] .dotted,
-:root[data-theme="dark"] .bottombar::before,
 :root[data-theme="dark"] .section-title::after {
     border-top-color: #3d3650;
+}
+
+:root[data-theme="dark"] .topbar {
+    background: rgba(27, 23, 36, 0.94);
+    border-bottom-color: #3d3650;
+}
+
+:root[data-theme="dark"] .navlink:not(.active) {
+    color: #d8d1e6;
+}
+
+:root[data-theme="dark"] .navlink:hover:not(.active) {
+    background: #3d2c5c;
+    color: #fff;
+}
+
+:root[data-theme="dark"] .pager-info {
+    color: #b9b2c9;
 }
 
 :root[data-theme="dark"] .btn {
@@ -2144,13 +2221,8 @@ table.simple th {
     background: rgba(31, 27, 42, 0.9);
 }
 
-:root[data-theme="dark"] .list-rail .track,
 :root[data-theme="dark"] .steps span {
     background: #2f2a3c;
-}
-
-:root[data-theme="dark"] .list-rail .thumb {
-    background: #4a4360;
 }
 
 :root[data-theme="dark"] .tabs,
@@ -2756,22 +2828,37 @@ table.simple th {
     }
 }
 
+/* Unread notifications are purple. */
 .notif.unread {
-    background: rgba(155, 77, 234, 0.09);
-    box-shadow: inset 3px 0 rgba(155, 77, 234, 0.45);
+    background: #ead9fc;
+    color: var(--accent-deep);
+    box-shadow: inset 5px 0 var(--accent);
 }
 
 .notif.unread:hover {
-    background: rgba(155, 77, 234, 0.15);
+    background: #dfc6fa;
+}
+
+.notif.unread time {
+    color: var(--accent-dark);
+}
+
+#badge-notifications {
+    background: var(--accent);
 }
 
 :root[data-theme="dark"] .notif.unread {
-    background: rgba(155, 77, 234, 0.16);
-    box-shadow: inset 3px 0 rgba(190, 145, 245, 0.75);
+    background: #4a2f78;
+    color: #f3e9ff;
+    box-shadow: inset 5px 0 #b57af2;
 }
 
 :root[data-theme="dark"] .notif.unread:hover {
-    background: rgba(155, 77, 234, 0.24);
+    background: #56378a;
+}
+
+:root[data-theme="dark"] .notif.unread time {
+    color: #d9c2f7;
 }
 
 .admin-stat-grid .panel + .panel {
