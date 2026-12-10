@@ -51,7 +51,7 @@ npm install
 npm start                # http://localhost:8000
 ```
 
-The sign-in button sends shoppers to Formbar's hosted RC login page at `https://formbeta.yorktechapps.com/oauth`. Formbar then returns an authorization code to Fbay's callback. Fbay validates the one-time state, exchanges the code server-to-server, and keeps the access and refresh tokens on the server. The Formbar password is entered only on Formbar's own page; it is never posted to Fbay. The browser receives only an HttpOnly session cookie. Production deployments must use HTTPS and a random `SESSION_SECRET` of at least 32 characters.
+The sign-in button sends shoppers to the OAuth consent page on the Formbar RC web client, `https://formbeta.yorktechapps.com/oauth/authorize` (`formbarOauthUrl` in `config.js`), asking for the scopes in `oauthScopes`. Formbar signs them in if needed, then returns an authorization code to Fbay's callback. Fbay validates the one-time state, exchanges the code server-to-server, and keeps the access and refresh tokens on the server. The Formbar password is entered only on Formbar's own page; it is never posted to Fbay. The browser receives only an HttpOnly session cookie. Production deployments must use HTTPS and a random `SESSION_SECRET` of at least 32 characters.
 
 ## Admin panel
 

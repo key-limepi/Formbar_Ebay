@@ -103,3 +103,19 @@ test("pool contribution uses an authenticated typed pool recipient", async () =>
         global.fetch = originalFetch;
     }
 });
+
+test("a sign-in without a refresh token runs out instead of trying to refresh", async () => {
+    const client = new FormbarClient({ baseUrl: "https://formbarapi.yorktechapps.com" });
+    const originalFetch = global.fetch;
+    let called = false;
+    global.fetch = async () => {
+        called = true;
+        return response({});
+    };
+    try {
+        await assert.rejects(client.refresh({ accessToken: "expired", refreshToken: null }), (err) => err.status === 401 && err.signedOut === true);
+        assert.equal(called, false, "no refresh request is sent");
+    } finally {
+        global.fetch = originalFetch;
+    }
+});

@@ -11,6 +11,7 @@ const { Admin } = require("./lib/admin");
 const { createApiRouter } = require("./lib/routes");
 const appConfig = require("./config");
 const { Uploads } = require("./lib/uploads");
+const { StockPhotos } = require("./lib/stock");
 
 const port = Number(process.env.PORT) || 8000;
 const dbPath = process.env.DATABASE_PATH || "./data/fbay.db";
@@ -53,6 +54,8 @@ async function main() {
     }
     const admin = new Admin({ market, formbar, adminIds: appConfig.adminFormbarIds });
     console.log(`[fbay] admins: users ${[...admin.adminIds].join(", ") || "(none)"}`);
+    const stock = new StockPhotos({ db, unsplashKey: process.env.UNSPLASH_ACCESS_KEY });
+    console.log(`[fbay] listing photos: ${stock.providerName} stock library${stock.provider === "openverse" ? " (set UNSPLASH_ACCESS_KEY to use Unsplash)" : ""}`);
 
     const app = express();
     app.disable("x-powered-by");
@@ -69,7 +72,7 @@ async function main() {
         })
     );
     const uploads = new Uploads({ db, dir: path.join(path.dirname(path.resolve(dbPath)), "uploads") });
-    app.use("/api", createApiRouter({ market, formbar, admin }));
+    app.use("/api", createApiRouter({ market, formbar, admin, stock }));
     app.use(
         "/uploads",
         express.static(uploads.dir, {

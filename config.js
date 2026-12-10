@@ -7,6 +7,9 @@ module.exports = {
     adminFormbarIds: [90, 91, 1],
     // Digipog pool that receives the Fbay sales tax and admin contributions.
     poolId: 77,
-    // Formbar.js RC web client login page. Do not change this to the production instance.
-    formbarLoginUrl: "https://formbeta.yorktechapps.com/oauth",
+    // Formbar.js RC web client. Sign-in goes to its OAuth consent page (/oauth/authorize).
+    // Do not change this to the production instance.
+    formbarOauthUrl: "https://formbeta.yorktechapps.com",
+    // Formbar OAuth scopes Fbay asks for (space separated).
+    oauthScopes: "app.profile.read app.digipogs.read app.digipogs.transfer",
 };

@@ -149,7 +149,98 @@ function requireLogin() {
  * @returns {Object} Something art() can draw.
  */
 function cover(l) {
-    return l.photos?.length ? { ...l.item, image: l.photos[0] } : l.item;
+    return l.photos?.length ? { ...l.item, image: l.photos[0].thumb } : l.item;
+}
+
+/**
+ * "Photo by X on Unsplash" line for a stock photo.
+ * @param {Object} p - Stock photo.
+ * @returns {string} HTML
+ */
+function photoCredit(p) {
+    if (!p) return "";
+    const link = (text, url) => (url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text));
+    const license = p.license && p.license !== "Unsplash License" ? ` · ${esc(p.license)}` : "";
+    return `Photo by ${link(p.credit.name, p.credit.url)} on ${link(p.source.name, p.source.url)}${license}`;
+}
+
+const SPINNER = `<div class="wii-spinner">${Array.from({ length: 8 }, (_, i) => `<i style="transform:rotate(${i * 45}deg);animation-delay:${(i - 8) * 0.12}s"></i>`).join("")}</div>`;
+
+/**
+ * Let the seller pick a photo from the stock photo library. Listings can't use any other pictures.
+ * @param {string} query - Search to start with.
+ * @param {string[]} takenIds - Photos already on the listing.
+ * @returns {Promise<Object|null>} The chosen stock photo, or null.
+ */
+function pickStockPhoto(query, takenIds) {
+    return dialog({
+        title: "Add a photo",
+        left: true,
+        body: `<p class="muted" style="margin-top:0">Choose a photo from the ${esc(state.config.stockPhotos || "stock")} photo library.</p>
+            <form class="stock-search" id="stock-form"><input class="field" id="stock-q" maxlength="80" value="${esc(query)}" placeholder="Search for photos" aria-label="Search for photos">
+            <button class="btn primary" type="submit">${icon("search", { size: 20 })} Search</button></form>
+            <div class="stock-results" id="stock-results"></div>`,
+        actions: [{ label: "Cancel", value: null }],
+        onMount: (root, close) => {
+            root.classList.add("stock-dialog");
+            const results = root.querySelector("#stock-results");
+            let photos = [];
+            let q = "";
+            let page = 1;
+            let pages = 1;
+            let busy = false;
+            const draw = () => {
+                results.innerHTML = photos.length
+                    ? `<div class="stock-grid">${photos
+                          .map((p, i) => {
+                              const taken = takenIds.includes(p.id);
+                              return `<button type="button" class="stock-pick" data-pick="${i}"${taken ? " disabled" : ""} title="${esc(p.alt || "Photo")} (by ${esc(p.credit.name)})">
+                                  <img src="${esc(p.thumb)}" alt="${esc(p.alt)}" loading="lazy">${taken ? `<span class="stock-taken">Added</span>` : ""}
+                                  <span class="stock-credit">${esc(p.credit.name)}</span></button>`;
+                          })
+                          .join("")}</div>${page < pages ? `<div class="row" style="justify-content:center;margin-top:12px"><button type="button" class="btn" id="stock-more">More photos</button></div>` : ""}`
+                    : `<div class="empty">No photos found. Try other words.</div>`;
+                results.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => close(photos[Number(b.dataset.pick)])));
+                const more = results.querySelector("#stock-more");
+                if (more) more.onclick = () => search(true);
+            };
+            const search = async (more = false) => {
+                if (busy) return;
+                if (!more) {
+                    q = root.querySelector("#stock-q").value.trim();
+                    if (!q) return;
+                    page = 1;
+                    photos = [];
+                    results.innerHTML = `<div class="empty">${SPINNER}Searching...</div>`;
+                } else {
+                    page += 1;
+                    const btn = results.querySelector("#stock-more");
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.textContent = "Loading...";
+                    }
+                }
+                busy = true;
+                try {
+                    const data = await api("GET", `/stock-photos?${new URLSearchParams({ q, page })}`);
+                    const seen = new Set(photos.map((p) => p.id));
+                    photos.push(...data.photos.filter((p) => !seen.has(p.id)));
+                    pages = data.pages;
+                    draw();
+                } catch (err) {
+                    if (more) page -= 1;
+                    results.innerHTML = `<div class="empty">${icon("warning", { size: 36 })}<br>${esc(err.message)}</div>`;
+                } finally {
+                    busy = false;
+                }
+            };
+            root.querySelector("#stock-form").onsubmit = (e) => {
+                e.preventDefault();
+                search();
+            };
+            if (query) search();
+        },
+    });
 }
 
 function salePrice(l) {
@@ -436,11 +527,12 @@ async function renderListing(id) {
     view.innerHTML = `<div class="detail">
         <div class="stack">
             <div class="gallery">
-                <div id="gallery-main">${art(cover(l), { big: true, qty: l.quantity })}</div>
+                <div id="gallery-main">${art(l.photos.length ? { ...l.item, image: l.photos[0].url } : l.item, { big: true, qty: l.quantity })}</div>
+                ${l.photos.length ? `<div class="photo-credit" id="gallery-credit">${photoCredit(l.photos[0])}</div>` : ""}
                 ${
                     l.photos.length > 1
                         ? `<div class="gallery-thumbs">${l.photos
-                              .map((url, i) => `<button class="gallery-thumb${i === 0 ? " active" : ""}" data-photo="${i}" aria-label="Photo ${i + 1}"><img src="${esc(url)}" alt=""></button>`)
+                              .map((p, i) => `<button class="gallery-thumb${i === 0 ? " active" : ""}" data-photo="${i}" aria-label="Photo ${i + 1}"><img src="${esc(p.thumb)}" alt=""></button>`)
                               .join("")}</div>`
                         : ""
                 }
@@ -476,7 +568,8 @@ async function renderListing(id) {
         (b) =>
             (b.onclick = () => {
                 const i = Number(b.dataset.photo);
-                $("#gallery-main").innerHTML = art({ ...l.item, image: l.photos[i] }, { big: true, qty: l.quantity });
+                $("#gallery-main").innerHTML = art({ ...l.item, image: l.photos[i].url }, { big: true, qty: l.quantity });
+                $("#gallery-credit").innerHTML = photoCredit(l.photos[i]);
                 view.querySelectorAll("[data-photo]").forEach((x) => x.classList.toggle("active", x === b));
             })
     );
@@ -857,7 +950,7 @@ async function renderSell() {
 
     if (s.step === 1) {
         chrome({ title: "Sell: Choose an Item", back });
-        view.innerHTML = `${stepBar}<div class="empty"><div class="wii-spinner">${Array.from({ length: 8 }, (_, i) => `<i style="transform:rotate(${i * 45}deg);animation-delay:${(i - 8) * 0.12}s"></i>`).join("")}</div>Loading your inventory...</div>`;
+        view.innerHTML = `${stepBar}<div class="empty">${SPINNER}Loading your inventory...</div>`;
         const { items } = await api("GET", "/inventory");
         s.inventory = items;
         view.innerHTML = `${stepBar}<div class="section-title">Your Formbar inventory</div>${
@@ -915,7 +1008,38 @@ async function renderSell() {
                 .join("")}</select></label>
             ${typeFields[s.type]}
             <label class="full">Description<textarea class="field" name="description" maxlength="2000" placeholder="Tell buyers about it"></textarea></label>
+            <div class="full"><div class="photos-label">Photos <span class="muted">(up to 4 from the ${esc(state.config.stockPhotos || "stock")} photo library, optional; the first one is the cover)</span></div><div class="photo-strip" id="photo-strip"></div></div>
         </form>`;
+        s.photos ??= [];
+        const renderPhotoStrip = () => {
+            $("#photo-strip").innerHTML =
+                s.photos
+                    .map(
+                        (p, i) => `<div class="photo-slot" title="${esc(p.alt || "Photo")} (by ${esc(p.credit.name)})"><img src="${esc(p.thumb)}" alt="Photo ${i + 1}">${i === 0 ? `<span class="cover-tag">Cover</span>` : ""}
+                        <button type="button" class="photo-remove" data-remove="${i}" aria-label="Remove photo ${i + 1}">${icon("close", { size: 16 })}</button></div>`
+                    )
+                    .join("") +
+                (s.photos.length < 4 ? `<button type="button" class="btn photo-add" id="photo-add">${icon("picture", { size: 30 })}<span>Add photo</span></button>` : "");
+            $("#photo-add") &&
+                ($("#photo-add").onclick = async () => {
+                    const typed = $("#sell-form [name=title]")?.value.trim();
+                    const photo = await pickStockPhoto(typed || it.name, s.photos.map((p) => p.id));
+                    if (photo && s.photos.length < 4 && !s.photos.some((p) => p.id === photo.id)) {
+                        s.photos.push(photo);
+                        sfx.play("select");
+                    }
+                    renderPhotoStrip();
+                });
+            view.querySelectorAll("[data-remove]").forEach(
+                (b) =>
+                    (b.onclick = () => {
+                        s.photos.splice(Number(b.dataset.remove), 1);
+                        sfx.play("close");
+                        renderPhotoStrip();
+                    })
+            );
+        };
+        renderPhotoStrip();
         $("#sell-next").onclick = async () => {
             const f = Object.fromEntries(new FormData($("#sell-form")));
             const input = { ...f, type: s.type, itemId: it.id, acceptOffers: Boolean(f.acceptOffers) };
@@ -928,11 +1052,11 @@ async function renderSell() {
                       : `for trade (wants: <b>${esc(f.tradeWants)}</b>)`;
             const result = await secureAction({
                 confirmTitle: "List this item?",
-                confirmBody: `${art(it, { qty: Number(f.quantity) })}<p>List <b>${esc(title)}</b> ${terms}?</p>
+                confirmBody: `${art(s.photos.length ? { ...it, image: s.photos[0].thumb } : it, { qty: Number(f.quantity) })}<p>List <b>${esc(title)}</b> ${terms}?</p>
                     <p class="muted">The item moves from your Formbar inventory to Fbay, which holds it until it sells. End the listing any time${s.type === "auction" ? " before the first bid" : ""} to get it back.</p>`,
                 pinText: "Send your item to Fbay.",
                 waitTitle: "Sending your item to Fbay...",
-                run: (pin) => api("POST", "/listings", { ...input, pin }),
+                run: (pin) => api("POST", "/listings", { ...input, photos: s.photos.map((p) => p.id), pin }),
                 doneTitle: "Your item is listed!",
                 doneText: `<b>${esc(title)}</b> is now on Fbay.`,
             });

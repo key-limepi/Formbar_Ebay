@@ -67,16 +67,16 @@ test("wrong PIN leaves everything untouched", async () => {
     assert.equal(market.browse({}).total, 0);
 });
 
-test("new listings do not accept uploaded photos", async () => {
-    const { market, users } = await setup();
-    const listing = await market.createListing(users[2], {
-        type: "sale",
-        itemId: 4,
-        quantity: 1,
-        price: 10,
-        photos: ["/uploads/0123456789abcdef0123456789abcdef.jpg"],
-        pin: "1234",
-    });
+test("new listings refuse uploaded or outside photos, before the item moves", async () => {
+    const { market, formbar, users } = await setup();
+    for (const photo of ["/uploads/0123456789abcdef0123456789abcdef.jpg", "https://example.com/cat.jpg", "unsplash:not-from-a-search"]) {
+        await assert.rejects(
+            market.createListing(users[2], { type: "sale", itemId: 4, quantity: 1, price: 10, photos: [photo], pin: "1234" }),
+            /photo library/
+        );
+    }
+    assert.equal(qty(formbar, 2, 4), 1, "item never left the seller");
+    const listing = await market.createListing(users[2], { type: "sale", itemId: 4, quantity: 1, price: 10, pin: "1234" });
     assert.deepEqual(listing.photos, []);
 });
 
