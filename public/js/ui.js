@@ -139,7 +139,8 @@ export function art(item, opts = {}) {
  */
 export function avatar(name, opts = {}) {
     const size = opts.small ? " sm" : opts.large ? " lg" : "";
-    if (opts.url && /^\/uploads\/[a-f0-9]{32}\.(jpg|png|webp)$/.test(opts.url)) {
+    // Profile pictures are symbol-and-color designs the server draws as SVG data URLs.
+    if (opts.url && /^data:image\/svg\+xml,/.test(opts.url)) {
         return `<span class="avatar${size}"><img src="${esc(opts.url)}" alt="${esc(name)}"></span>`;
     }
     const initials = String(name || "?")

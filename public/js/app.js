@@ -158,7 +158,7 @@ function cover(l) {
  * @returns {string} HTML
  */
 function photoCredit(p) {
-    if (!p) return "";
+    if (!p?.credit) return "";
     const link = (text, url) => (url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text));
     const license = p.license && p.license !== "Unsplash License" ? ` · ${esc(p.license)}` : "";
     return `Photo by ${link(p.credit.name, p.credit.url)} on ${link(p.source.name, p.source.url)}${license}`;
@@ -166,23 +166,127 @@ function photoCredit(p) {
 
 const SPINNER = `<div class="wii-spinner">${Array.from({ length: 8 }, (_, i) => `<i style="transform:rotate(${i * 45}deg);animation-delay:${(i - 8) * 0.12}s"></i>`).join("")}</div>`;
 
+/** The built-in symbols and colors (see lib/designs.js), loaded once. */
+async function loadDesigns() {
+    state.designs ??= await api("GET", "/designs");
+    return state.designs;
+}
+
 /**
- * Let the seller pick a photo from the stock photo library. Listings can't use any other pictures.
- * @param {string} query - Search to start with.
- * @param {string[]} takenIds - Photos already on the listing.
- * @returns {Promise<Object|null>} The chosen stock photo, or null.
+ * Draw a symbol-and-color picture. Same drawing as designImage() in lib/designs.js; the server
+ * draws the real one from the design ID, this is only for previews.
+ * @param {string} symbol - Symbol key, or "none".
+ * @param {string} color
+ * @returns {string} SVG data URL.
  */
-function pickStockPhoto(query, takenIds) {
+function designImage(symbol, color) {
+    const c = state.designs.colors.find((x) => x.key === color) || state.designs.colors[0];
+    const s = state.designs.symbols.find((x) => x.key === symbol);
+    const art = s ? `<g transform="translate(36 21) scale(2)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${s.svg}</g>` : "";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c.from}"/><stop offset="1" stop-color="${c.to}"/></linearGradient></defs><rect width="120" height="90" fill="url(#g)"/>${art}</svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * Symbol and color chooser with a live preview, drawn into el.
+ * @param {HTMLElement} el
+ * @param {{symbol: string, color: string}|null} start
+ * @param {(choice: {symbol: string, color: string}) => void} onChange
+ * @param {{round?: boolean}} [opts] - Round preview, for profile pictures.
+ */
+function mountDesignPicker(el, start, onChange, opts = {}) {
+    const d = state.designs;
+    let symbol = start?.symbol ?? "star";
+    let color = start?.color ?? "purple";
+    const draw = () => {
+        el.innerHTML = `<div class="design-picker">
+            <div class="design-preview${opts.round ? " round" : ""}"><img src="${esc(designImage(symbol, color))}" alt="Preview"></div>
+            <div class="design-options">
+                <div class="design-label">Color</div>
+                <div class="swatches">${d.colors
+                    .map((c) => `<button type="button" class="swatch${c.key === color ? " active" : ""}" data-color="${esc(c.key)}" title="${esc(c.label)}" aria-label="${esc(c.label)}" style="background:linear-gradient(135deg, ${esc(c.from)}, ${esc(c.to)})"></button>`)
+                    .join("")}</div>
+                <div class="design-label">Symbol</div>
+                <div class="symbol-grid">
+                    <button type="button" class="symbol-btn none${symbol === "none" ? " active" : ""}" data-symbol="none" title="No symbol, just the color">None</button>
+                    ${d.symbols
+                        .map(
+                            (s) => `<button type="button" class="symbol-btn${s.key === symbol ? " active" : ""}" data-symbol="${esc(s.key)}" title="${esc(s.label)}" aria-label="${esc(s.label)}">
+                                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${s.svg}</svg></button>`
+                        )
+                        .join("")}
+                </div>
+            </div></div>`;
+        el.querySelectorAll("[data-color]").forEach(
+            (b) =>
+                (b.onclick = () => {
+                    color = b.dataset.color;
+                    sfx.play("select");
+                    draw();
+                    onChange({ symbol, color });
+                })
+        );
+        el.querySelectorAll("[data-symbol]").forEach(
+            (b) =>
+                (b.onclick = () => {
+                    symbol = b.dataset.symbol;
+                    sfx.play("select");
+                    draw();
+                    onChange({ symbol, color });
+                })
+        );
+    };
+    draw();
+    onChange({ symbol, color });
+}
+
+/**
+ * Let the seller add a listing picture: a photo from the stock photo library, or a built-in symbol
+ * and color. Listings can't use any other pictures.
+ * @param {string} query - Photo search to start with.
+ * @param {string[]} takenIds - Pictures already on the listing.
+ * @returns {Promise<Object|null>} The chosen picture, or null.
+ */
+async function pickListingImage(query, takenIds) {
+    let designsReady = true;
+    try {
+        await loadDesigns();
+    } catch {
+        designsReady = false;
+    }
     return dialog({
-        title: "Add a photo",
+        title: "Add a picture",
         left: true,
-        body: `<p class="muted" style="margin-top:0">Choose a photo from the ${esc(state.config.stockPhotos || "stock")} photo library.</p>
-            <form class="stock-search" id="stock-form"><input class="field" id="stock-q" maxlength="80" value="${esc(query)}" placeholder="Search for photos" aria-label="Search for photos">
-            <button class="btn primary" type="submit">${icon("search", { size: 20 })} Search</button></form>
-            <div class="stock-results" id="stock-results"></div>`,
+        body: `<div class="tabs picker-tabs"><button type="button" class="tab active" data-pane="photos">${icon("picture", { size: 18 })} Photos</button>
+                <button type="button" class="tab" data-pane="design">${icon("star", { size: 18 })} Symbols &amp; colors</button></div>
+            <div data-pane-body="photos">
+                <p class="muted" style="margin-top:0">Choose a photo from the ${esc(state.config.stockPhotos || "stock")} photo library.</p>
+                <form class="stock-search" id="stock-form"><input class="field" id="stock-q" maxlength="80" value="${esc(query)}" placeholder="Search for photos" aria-label="Search for photos">
+                <button class="btn primary" type="submit">${icon("search", { size: 20 })} Search</button></form>
+                <div class="stock-results" id="stock-results"></div>
+            </div>
+            <div data-pane-body="design" hidden>
+                <p class="muted" style="margin-top:0">No photo? Pick a symbol and a color instead.</p>
+                <div id="design-picker">${designsReady ? "" : `<div class="empty">Symbols and colors couldn't be loaded. Try again in a moment.</div>`}</div>
+                <div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn primary" id="design-use"${designsReady ? "" : " disabled"}>Use This Picture</button></div>
+            </div>`,
         actions: [{ label: "Cancel", value: null }],
         onMount: (root, close) => {
             root.classList.add("stock-dialog");
+            const showPane = (name) => {
+                root.querySelectorAll("[data-pane]").forEach((t) => t.classList.toggle("active", t.dataset.pane === name));
+                root.querySelectorAll("[data-pane-body]").forEach((p) => (p.hidden = p.dataset.paneBody !== name));
+            };
+            root.querySelectorAll("[data-pane]").forEach((t) => (t.onclick = () => showPane(t.dataset.pane)));
+            let choice = null;
+            if (designsReady) mountDesignPicker(root.querySelector("#design-picker"), null, (c) => (choice = c));
+            root.querySelector("#design-use").onclick = () => {
+                if (!choice) return;
+                const id = `design:${choice.symbol}:${choice.color}`;
+                const url = designImage(choice.symbol, choice.color);
+                if (takenIds.includes(id)) return toast("Already added", "That picture is already on this listing.", { sound: false });
+                close({ id, kind: "design", thumb: url, url, alt: "", credit: null, source: null, license: "" });
+            };
             const results = root.querySelector("#stock-results");
             let photos = [];
             let q = "";
@@ -199,7 +303,7 @@ function pickStockPhoto(query, takenIds) {
                                   <span class="stock-credit">${esc(p.credit.name)}</span></button>`;
                           })
                           .join("")}</div>${page < pages ? `<div class="row" style="justify-content:center;margin-top:12px"><button type="button" class="btn" id="stock-more">More photos</button></div>` : ""}`
-                    : `<div class="empty">No photos found. Try other words.</div>`;
+                    : `<div class="empty">No photos found. Try other words, or use a symbol or color instead.</div>`;
                 results.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => close(photos[Number(b.dataset.pick)])));
                 const more = results.querySelector("#stock-more");
                 if (more) more.onclick = () => search(true);
@@ -229,7 +333,10 @@ function pickStockPhoto(query, takenIds) {
                     draw();
                 } catch (err) {
                     if (more) page -= 1;
-                    results.innerHTML = `<div class="empty">${icon("warning", { size: 36 })}<br>${esc(err.message)}</div>`;
+                    results.innerHTML = `<div class="empty">${icon("warning", { size: 36 })}<br>${esc(err.message)}
+                        ${designsReady ? `<div style="margin-top:12px"><button type="button" class="btn" id="stock-to-design">Use a symbol or color instead</button></div>` : ""}</div>`;
+                    const alt = results.querySelector("#stock-to-design");
+                    if (alt) alt.onclick = () => showPane("design");
                 } finally {
                     busy = false;
                 }
@@ -1008,22 +1115,22 @@ async function renderSell() {
                 .join("")}</select></label>
             ${typeFields[s.type]}
             <label class="full">Description<textarea class="field" name="description" maxlength="2000" placeholder="Tell buyers about it"></textarea></label>
-            <div class="full"><div class="photos-label">Photos <span class="muted">(up to 4 from the ${esc(state.config.stockPhotos || "stock")} photo library, optional; the first one is the cover)</span></div><div class="photo-strip" id="photo-strip"></div></div>
+            <div class="full"><div class="photos-label">Pictures <span class="muted">(up to 4 photos from the ${esc(state.config.stockPhotos || "stock")} photo library or symbols and colors, optional; the first one is the cover)</span></div><div class="photo-strip" id="photo-strip"></div></div>
         </form>`;
         s.photos ??= [];
         const renderPhotoStrip = () => {
             $("#photo-strip").innerHTML =
                 s.photos
                     .map(
-                        (p, i) => `<div class="photo-slot" title="${esc(p.alt || "Photo")} (by ${esc(p.credit.name)})"><img src="${esc(p.thumb)}" alt="Photo ${i + 1}">${i === 0 ? `<span class="cover-tag">Cover</span>` : ""}
+                        (p, i) => `<div class="photo-slot" title="${esc(p.credit ? `${p.alt || "Photo"} (by ${p.credit.name})` : p.alt || "Symbol and color")}"><img src="${esc(p.thumb)}" alt="Photo ${i + 1}">${i === 0 ? `<span class="cover-tag">Cover</span>` : ""}
                         <button type="button" class="photo-remove" data-remove="${i}" aria-label="Remove photo ${i + 1}">${icon("close", { size: 16 })}</button></div>`
                     )
                     .join("") +
-                (s.photos.length < 4 ? `<button type="button" class="btn photo-add" id="photo-add">${icon("picture", { size: 30 })}<span>Add photo</span></button>` : "");
+                (s.photos.length < 4 ? `<button type="button" class="btn photo-add" id="photo-add">${icon("picture", { size: 30 })}<span>Add picture</span></button>` : "");
             $("#photo-add") &&
                 ($("#photo-add").onclick = async () => {
                     const typed = $("#sell-form [name=title]")?.value.trim();
-                    const photo = await pickStockPhoto(typed || it.name, s.photos.map((p) => p.id));
+                    const photo = await pickListingImage(typed || it.name, s.photos.map((p) => p.id));
                     if (photo && s.photos.length < 4 && !s.photos.some((p) => p.id === photo.id)) {
                         s.photos.push(photo);
                         sfx.play("select");
@@ -1216,11 +1323,53 @@ async function renderSettings() {
         ${
             state.user
                 ? `<div class="panel"><h3>Account</h3>
+                    <div class="setting-row">
+                        <div class="row">${avatar(state.user.displayName, { large: true, url: state.user.avatar })}
+                            <div><b>Profile picture</b><div class="muted">Pick a symbol and a color. It shows next to your name on listings and offers.</div></div></div>
+                        <div class="row">
+                            <button class="btn" id="avatar-choose">${icon("star", { size: 20 })} ${state.user.avatar ? "Change" : "Choose"}</button>
+                            ${state.user.avatar ? `<button class="btn danger" id="avatar-remove">Remove</button>` : ""}
+                        </div>
+                    </div>
                     <div class="setting-row"><div>Signed in as <b>${esc(state.user.displayName)}</b></div><button class="btn danger" id="settings-signout">Sign Out</button></div>
                 </div>`
                 : ""
         }
     </div>`;
+    const saveAvatar = async (design) => {
+        try {
+            const { avatar: url } = await api("POST", "/me/avatar", { design });
+            state.user.avatar = url;
+            toast("Profile picture", url ? "Your new picture is saved." : "Your picture was removed.", { sound: false });
+            renderSettings();
+        } catch (err) {
+            errorDialog(err.message);
+        }
+    };
+    $("#avatar-choose") &&
+        ($("#avatar-choose").onclick = async () => {
+            try {
+                await loadDesigns();
+            } catch (err) {
+                return errorDialog(err.message);
+            }
+            let choice = null;
+            const ok = await dialog({
+                title: "Profile picture",
+                left: true,
+                body: `<div id="avatar-picker"></div>`,
+                actions: [
+                    { label: "Cancel", value: false },
+                    { label: "Save", value: true, primary: true },
+                ],
+                onMount: (root) => {
+                    root.classList.add("stock-dialog");
+                    mountDesignPicker(root.querySelector("#avatar-picker"), null, (c) => (choice = c), { round: true });
+                },
+            });
+            if (ok && choice) saveAvatar(`design:${choice.symbol}:${choice.color}`);
+        });
+    $("#avatar-remove") && ($("#avatar-remove").onclick = () => saveAvatar(null));
     view.querySelectorAll("[data-theme-choice]").forEach(
         (b) =>
             (b.onclick = () => {
