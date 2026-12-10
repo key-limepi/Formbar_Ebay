@@ -98,7 +98,7 @@ function renderChromeStatus() {
     const cb = $("#badge-cart");
     cb.textContent = state.cartCount > 9 ? "9+" : state.cartCount;
     cb.classList.toggle("hidden", !state.cartCount);
-    $("#points").innerHTML = signedIn ? `<span class="amount">${fmt(state.digipogs)}</span> <span class="label">digipogs</span>` : "";
+    $("#points").innerHTML = signedIn ? `<div class="amount">${fmt(state.digipogs)}</div><div class="label">Digipogs</div>` : "";
     $("#points").title = signedIn ? "Your Formbar digipogs" : "";
     $("#btn-sound").innerHTML = icon(sfx.isMuted() ? "mute" : "speaker", { size: 30 });
 }

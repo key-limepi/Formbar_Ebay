@@ -213,20 +213,38 @@ main#view {
     padding: 14px 28px 40px;
 }
 
+/* Bottom bar like the Wii Shop Channel: your digipogs, always in view. */
+.bottombar {
+    position: sticky;
+    bottom: 0;
+    z-index: 25;
+    display: flex;
+    justify-content: center;
+    padding: 10px 24px 12px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(6px);
+    border-top: 3px dotted #c9c9c9;
+}
+
+.bottombar:has(.points:empty) {
+    display: none;
+}
+
 .points {
+    text-align: center;
+    line-height: 1.05;
     white-space: nowrap;
-    margin-right: 4px;
 }
 
 .points .amount {
     color: var(--accent);
-    font-size: 18px;
-    font-weight: 800;
+    font-size: 26px;
+    font-weight: 700;
 }
 
 .points .label {
     color: #666;
-    font-size: 14px;
+    font-size: 17px;
 }
 
 .page-indicator {
@@ -2168,6 +2186,11 @@ table.simple th {
 :root[data-theme="dark"] .topbar {
     background: rgba(27, 23, 36, 0.94);
     border-bottom-color: #3d3650;
+}
+
+:root[data-theme="dark"] .bottombar {
+    background: rgba(27, 23, 36, 0.94);
+    border-top-color: #3d3650;
 }
 
 :root[data-theme="dark"] .navlink:not(.active) {
