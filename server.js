@@ -12,16 +12,31 @@ const { createApiRouter } = require("./lib/routes");
 const appConfig = require("./config");
 const { Uploads } = require("./lib/uploads");
 const { StockPhotos } = require("./lib/stock");
+const { resolveDatabasePath, migrateLegacyDatabase, backupDatabase, SqliteSessionStore } = require("./lib/persist");
 
 const port = Number(process.env.PORT) || 8000;
-const dbPath = process.env.DATABASE_PATH || "./data/fbay.db";
+// The database lives outside the app folder (see lib/persist.js) so updates can't delete it.
+const { dbPath, legacyPath } = resolveDatabasePath({ appDir: __dirname, env: process.env });
 
 async function main() {
     const isProduction = process.env.NODE_ENV === "production";
     if (isProduction && String(process.env.SESSION_SECRET || "").length < 32) {
         throw new Error("Set SESSION_SECRET to a random value of at least 32 characters before running Fbay in production.");
     }
+    if (migrateLegacyDatabase(dbPath, legacyPath)) console.log(`[fbay] copied the database from ${legacyPath} to ${dbPath}`);
     const db = openDatabase(dbPath);
+    console.log(`[fbay] database: ${dbPath}`);
+    const saveBackup = () => {
+        try {
+            const file = backupDatabase(db, dbPath);
+            if (file) console.log(`[fbay] backup saved: ${file}`);
+        } catch (err) {
+            console.error(`[fbay] backup failed: ${err.message}`);
+        }
+    };
+    saveBackup();
+    setInterval(saveBackup, 6 * 60 * 60 * 1000).unref();
+    if (!process.env.SESSION_SECRET) console.warn("[fbay] WARNING: SESSION_SECRET is not set, so everyone is signed out whenever Fbay restarts.");
     const formbar = new FormbarClient({
         baseUrl: process.env.FORMBAR_URL || "http://localhost:420",
         escrowApiKey: process.env.FBAY_ESCROW_API_KEY,
@@ -61,9 +76,12 @@ async function main() {
     app.disable("x-powered-by");
     app.set("trust proxy", 1);
     app.use(express.json({ limit: "64kb" }));
+    const sessionStore = new SqliteSessionStore(db);
+    setInterval(() => sessionStore.prune(), 60 * 60 * 1000).unref();
     app.use(
         session({
             name: "fbay.sid",
+            store: sessionStore,
             secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex"),
             resave: false,
             saveUninitialized: false,

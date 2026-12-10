@@ -53,6 +53,14 @@ npm start                # http://localhost:8000
 
 The sign-in button sends shoppers to the OAuth consent page on the Formbar RC web client, `https://formbeta.yorktechapps.com/oauth/authorize` (`formbarOauthUrl` in `config.js`), asking for the scopes in `oauthScopes`. Formbar signs them in if needed, then returns an authorization code to Fbay's callback. Fbay validates the one-time state, exchanges the code server-to-server, and keeps the access and refresh tokens on the server. The Formbar password is entered only on Formbar's own page; it is never posted to Fbay. The browser receives only an HttpOnly session cookie. Production deployments must use HTTPS and a random `SESSION_SECRET` of at least 32 characters.
 
+## Your data
+
+Fbay keeps everything (listings, bids, offers, deliveries, feedback, bans and sign-ins) in one SQLite database, **outside the app folder**: `~/.fbay/fbay.db` by default, or `FBAY_DATA_DIR`/`DATABASE_PATH` if set. Updating Fbay, whether by pulling, re-cloning or cleaning the folder, never touches it. This matters because listed items sit in Fbay's escrow account on Formbar, and the database is the only record of whose they are.
+
+- A database still in the old `./data/fbay.db` is copied to the new place the first time Fbay starts. The old file is left alone.
+- A backup is saved every 6 hours (and at every start) in the `backups` folder next to the database; the newest 28 are kept.
+- Sign-ins are saved in the database too, so a restart doesn't sign anyone out, as long as `SESSION_SECRET` stays the same.
+
 ## Admin panel
 
 Only the Formbar user IDs in `adminFormbarIds` (`config.js`) get the **Admin Panel** tile on the home screen (`#/admin`). The server checks every admin request.
