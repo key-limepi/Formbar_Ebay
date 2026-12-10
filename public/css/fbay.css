@@ -1507,9 +1507,48 @@ table.simple th {
     transition: opacity 0.8s ease;
 }
 
-.splash img {
-    width: min(460px, 76vw);
+.splash .logo {
+    width: min(420px, 62vw);
     animation: float 3s ease-in-out infinite;
+}
+
+.splash .mascot {
+    width: min(150px, 24vw);
+}
+
+/* Logo with the mascot next to it (home, sign in, loading screen) */
+.hero {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+}
+
+.mascot {
+    width: min(140px, 26vw);
+    height: auto;
+    animation: mascot-bob 2.4s ease-in-out infinite;
+}
+
+.mascot.small {
+    width: 96px;
+    margin-bottom: 4px;
+}
+
+@keyframes mascot-bob {
+    0%,
+    100% {
+        transform: translateY(0) rotate(-2deg);
+    }
+    50% {
+        transform: translateY(-8px) rotate(2deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mascot {
+        animation: none;
+    }
 }
 
 .splash .wii-spinner {

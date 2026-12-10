@@ -1,10 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 10 420 200" role="img" aria-label="fbay">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 0 428 202" role="img" aria-label="fbay">
   <title>fbay</title>
-  <!-- Old-eBay style: heavy overlapping letters, darker where they cross. Four shades of purple. -->
-  <g font-family="'Arial Black', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-weight="900" style="isolation:isolate" transform="scale(1.12 1)">
-    <text x="0" y="168" font-size="200" fill="#a64dff" style="mix-blend-mode:multiply">f</text>
-    <text x="62" y="178" font-size="200" fill="#4b0f8c" style="mix-blend-mode:multiply">b</text>
-    <text x="160" y="150" font-size="165" fill="#d9a6ff" style="mix-blend-mode:multiply">a</text>
-    <text x="222" y="132" font-size="205" fill="#7f3fd1" style="mix-blend-mode:multiply">y</text>
+  <!-- Fbay's own logo: four chunky, staggered letters that overlap and get darker where they cross.
+       Drawn as shapes (not text) so it looks the same everywhere. Fbay colors: pink, indigo, lilac, violet. -->
+  <g style="isolation:isolate">
+    <!-- f -->
+    <g fill="#ff3d9a" style="mix-blend-mode:multiply">
+      <path d="M14 172 V94 Q14 48 62 48 H88 V80 H68 Q50 80 50 96 V172 Z" />
+      <rect x="0" y="96" width="84" height="26" />
+    </g>
+    <!-- b: tallest, reaching below the others -->
+    <g fill="#4b16a8" style="mix-blend-mode:multiply">
+      <rect x="66" y="8" width="38" height="184" />
+      <path fill-rule="evenodd" d="M86 145 a52 46 0 1 0 104 0 a52 46 0 1 0 -104 0 Z M118 145 a20 26 0 1 0 40 0 a20 26 0 1 0 -40 0 Z" />
+    </g>
+    <!-- a: raised -->
+    <g fill="#c084ff" style="mix-blend-mode:multiply">
+      <path fill-rule="evenodd" d="M180 130 a42 36 0 1 0 84 0 a42 36 0 1 0 -84 0 Z M207 130 a15 15 0 1 0 30 0 a15 15 0 1 0 -30 0 Z" />
+      <path d="M186 92 Q186 52 229 52 Q274 52 274 94 V166 H246 V96 Q246 80 229 80 Q213 80 213 92 Z" />
+    </g>
+    <!-- y: from the very top to below the baseline -->
+    <g fill="#7a2ee0" style="mix-blend-mode:multiply">
+      <path d="M236 2 H284 L328 92 L370 2 H420 L350 138 V198 H310 V138 Z" />
+    </g>
   </g>
 </svg>
