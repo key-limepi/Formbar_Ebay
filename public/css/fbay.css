@@ -2777,3 +2777,38 @@ table.simple th {
 .admin-stat-grid .panel + .panel {
     margin-top: 0;
 }
+
+/* Read-only mirror (FBAY_MIRROR_URL) */
+.mirror-banner {
+    position: fixed;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: #1f2937;
+    color: #fff;
+    font-size: 13px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+}
+
+/* Admin announcements */
+.announcement {
+    text-align: center;
+}
+
+.announcement .ico {
+    color: var(--accent);
+}
+
+.announcement-text {
+    white-space: pre-wrap;
+    font-size: 20px;
+    font-weight: 600;
+    margin: 10px 0;
+}

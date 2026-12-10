@@ -58,6 +58,7 @@ The sign-in button sends shoppers to the OAuth consent page on the Formbar RC we
 Fbay keeps everything (listings, bids, offers, deliveries, feedback, bans and sign-ins) in one SQLite database, **outside the app folder**: `~/.fbay/fbay.db` by default, or `FBAY_DATA_DIR`/`DATABASE_PATH` if set. Updating Fbay, whether by pulling, re-cloning or cleaning the folder, never touches it. This matters because listed items sit in Fbay's escrow account on Formbar, and the database is the only record of whose they are.
 
 - A database still in the old `./data/fbay.db` is copied to the new place the first time Fbay starts. The old file is left alone.
+- Every minute (when something changed) and when Fbay shuts down, all listings and the rest of the data are also saved as plain JSON in `fbay-data.json` next to the database. If Fbay ever starts with an empty database, it restores everything from that file. Sign-ins are left out of the JSON.
 - A backup is saved every 6 hours (and at every start) in the `backups` folder next to the database; the newest 28 are kept.
 - Sign-ins are saved in the database too, so a restart doesn't sign anyone out, as long as `SESSION_SECRET` stays the same.
 

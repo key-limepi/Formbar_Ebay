@@ -1473,7 +1473,7 @@ async function loadAdminActivity() {
 
 async function renderAdminDashboard() {
     if (!requireLogin()) return;
-    chrome({ title: "Admin Panel", back: "#/" });
+    chrome({ title: "Admin Panel", back: "#/", right: ANNOUNCE_BUTTON });
     if (!state.user?.admin) {
         view.innerHTML = `<div class="empty"><span class="ico">${icon("warning", { size: 44 })}</span>This Formbar account is not authorized to open the admin panel.</div>`;
         return;
@@ -1630,8 +1630,10 @@ async function signOut() {
 
 /* Admin tools: listings, users, refunds (adminFormbarIds in config.js) */
 
+const ANNOUNCE_BUTTON = `<button class="btn primary" id="admin-announce-btn">${icon("speaker", { size: 20 })} Send Announcement</button>`;
+
 const ADMIN_STATUSES = { "": "Any status", active: "Active", awaiting_payment: "Awaiting payment", sold: "Sold", traded: "Traded", refunded: "Refunded", removed: "Removed", canceled: "Canceled", ended: "Ended", unpaid: "Unpaid" };
-const ADMIN_ACTION_LABELS = { pool_deposit: "Added to pool", remove_listing: "Removed listing", refund: "Refunded", ban: "Banned", unban: "Unbanned" };
+const ADMIN_ACTION_LABELS = { pool_deposit: "Added to pool", remove_listing: "Removed listing", refund: "Refunded", ban: "Banned", unban: "Unbanned", announce: "Announcement" };
 
 /**
  * Digipogs to send so the recipient gets `amount` after Formbar's 10% transfer tax (same as the server).
@@ -1791,7 +1793,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
     if (!tabs[tab]) tab = "overview";
     if (tab === "overview") return renderAdminDashboard();
     const reload = () => renderAdmin(tab, params);
-    chrome({ title: "Admin Panel", back: "#/" });
+    chrome({ title: "Admin Panel", back: "#/", right: ANNOUNCE_BUTTON });
     let body = "";
 
     if (tab === "listings") {
@@ -1926,6 +1928,59 @@ window.addEventListener("hashchange", () => {
 let stream = null;
 let refreshTimer = null;
 
+/* Announcements */
+
+const SEEN_ANNOUNCEMENT_KEY = "fbay.seenAnnouncement";
+
+/**
+ * Show an admin announcement as a pop-up, once per browser.
+ * @param {{id: number, message: string, from: {displayName: string}, createdAt: string}} a
+ */
+function showAnnouncement(a) {
+    const id = Number(a?.id);
+    if (!Number.isSafeInteger(id) || id <= (Number(localStorage.getItem(SEEN_ANNOUNCEMENT_KEY)) || 0)) return;
+    localStorage.setItem(SEEN_ANNOUNCEMENT_KEY, String(id));
+    dialog({
+        title: "Announcement",
+        body: `<div class="announcement"><span class="ico">${icon("speaker", { size: 40 })}</span>
+            <p class="announcement-text">${esc(a.message)}</p>
+            <p class="muted">From ${esc(a.from?.displayName || "an Fbay admin")} · ${ago(a.createdAt)}</p></div>`,
+        actions: [{ label: "OK", value: true, primary: true }],
+    });
+}
+
+/** Show the newest announcement this browser hasn't seen yet (for people who were away). */
+async function catchUpAnnouncements() {
+    const { announcements } = await api("GET", "/announcements");
+    if (announcements?.[0]) showAnnouncement(announcements[0]);
+}
+
+/** Admins: write and send an announcement to everyone. */
+async function adminAnnounceFlow() {
+    const values = await formDialog({
+        title: "Send an announcement",
+        body: `<p class="muted" style="margin-top:0">Everyone on Fbay sees this as a pop-up right away. People who aren't on Fbay now see it the next time they open it (within a week).</p>
+            <label>Message<textarea class="field" name="message" maxlength="500" rows="5" placeholder="e.g. Auctions close early today at 2:30."></textarea></label>
+            <p class="muted" id="announce-count" style="margin-bottom:0">0 / 500</p>`,
+        ok: "Send to Everyone",
+        onChange: (v, root) => (root.querySelector("#announce-count").textContent = `${(v.message || "").length} / 500`),
+    });
+    if (!values) return;
+    const message = String(values.message || "").trim();
+    if (!message) return errorDialog("Type an announcement first.");
+    try {
+        // The sender gets the same pop-up as everyone else, as a preview.
+        await api("POST", "/admin/announcements", { message });
+        toast("Announcement sent", "Everyone on Fbay will see it.", { sound: false });
+    } catch (err) {
+        errorDialog(err.message);
+    }
+}
+
+document.addEventListener("click", (e) => {
+    if (e.target.closest?.("#admin-announce-btn")) adminAnnounceFlow();
+});
+
 function connectStream() {
     stream?.close();
     stream = new EventSource("/api/stream");
@@ -1935,6 +1990,8 @@ function connectStream() {
             state.unread += 1;
             renderChromeStatus();
             toast("Fbay", msg.text);
+        } else if (msg.type === "announcement") {
+            showAnnouncement(msg);
         } else if (msg.type === "balance") {
             refreshMe().catch(() => {});
         } else if (msg.type === "listing") {
@@ -2165,6 +2222,17 @@ async function boot() {
     document.addEventListener("keydown", unlockAudio, { once: true, capture: true });
     try {
         state.config = await loader.step("Connecting to Fbay...", () => api("GET", "/config"), 4);
+        if (state.config.mirror) {
+            // This server is a read-only copy of another Fbay site.
+            const banner = document.createElement("div");
+            banner.className = "mirror-banner";
+            let host = state.config.mirror.source;
+            try {
+                host = new URL(host).host;
+            } catch {}
+            banner.innerHTML = `${icon("shield", { size: 16 })} Read-only copy of <b>${esc(host)}</b>, updated every minute`;
+            document.body.appendChild(banner);
+        }
         await loader.step("Checking your sign-in...", () => refreshMe().catch(() => {}), 4);
         connectStream();
         // Signed in here before but the Formbar sign-in ran out: renew it instead of showing the login page.
@@ -2175,6 +2243,7 @@ async function boot() {
         await loader.files("Loading sounds...", sounds);
         await loader.step("Loading music...", () => fetch(sfx.musicFile(trackForHash())).then((r) => r.blob()).catch(() => null), 8);
         await loader.step("Loading the shop...", () => render(), 4);
+        catchUpAnnouncements().catch(() => {});
     } catch (err) {
         loader.status("Couldn't reach Fbay.");
         console.error(err);
