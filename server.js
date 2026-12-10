@@ -13,14 +13,11 @@ const appConfig = require("./config");
 const { Uploads } = require("./lib/uploads");
 const { StockPhotos } = require("./lib/stock");
 const { resolveDatabasePath, migrateLegacyDatabase, backupDatabase, SqliteSessionStore } = require("./lib/persist");
-const { Mirror } = require("./lib/mirror");
 const { JsonSnapshot } = require("./lib/snapshot");
 
 const port = Number(process.env.PORT) || 8000;
 // The database lives outside the app folder (see lib/persist.js) so updates can't delete it.
-// FBAY_MIRROR_URL turns this server into a read-only copy of another Fbay site (see lib/mirror.js).
-const mirrorSource = String(process.env.FBAY_MIRROR_URL || "").trim().replace(/\/+$/, "");
-const { dbPath, legacyPath } = resolveDatabasePath({ appDir: __dirname, env: process.env, mirror: Boolean(mirrorSource) });
+const { dbPath, legacyPath } = resolveDatabasePath({ appDir: __dirname, env: process.env });
 
 async function main() {
     const isProduction = process.env.NODE_ENV === "production";
@@ -77,16 +74,11 @@ async function main() {
     // Without a working escrow account Fbay still starts, so people can sign in and browse,
     // but nothing can be listed, bought or traded until one is configured.
     let escrow = null;
-    if (mirrorSource) {
-        // A mirror never touches the escrow account: the real site is using it.
-        console.log(`[fbay] READ-ONLY MIRROR of ${mirrorSource}: no escrow account, nothing can be listed, bought or traded here.`);
-    } else {
-        try {
-            escrow = await formbar.init();
-            console.log(`[fbay] escrow account: ${escrow.displayName} (#${escrow.id})`);
-        } catch (err) {
-            console.warn(`[fbay] WARNING: escrow account not available (${err.message}). Selling and trading are switched off until the escrow account's sign-in and FBAY_ESCROW_PIN are set in .env for an account on ${formbar.baseUrl}.`);
-        }
+    try {
+        escrow = await formbar.init();
+        console.log(`[fbay] escrow account: ${escrow.displayName} (#${escrow.id})`);
+    } catch (err) {
+        console.warn(`[fbay] WARNING: escrow account not available (${err.message}). Selling and trading are switched off until the escrow account's sign-in and FBAY_ESCROW_PIN are set in .env for an account on ${formbar.baseUrl}.`);
     }
 
     const market = new Market({
@@ -123,23 +115,7 @@ async function main() {
         })
     );
     const uploads = new Uploads({ db, dir: path.join(path.dirname(path.resolve(dbPath)), "uploads") });
-    let mirror = null;
-    if (mirrorSource) {
-        mirror = new Mirror({ market, source: mirrorSource });
-        const syncMirror = () =>
-            mirror
-                .sync()
-                .then((r) => console.log(`[fbay] mirror synced: ${r.listings} listings, ${r.changed} changed`))
-                .catch((err) => console.error(`[fbay] mirror sync failed: ${err.message}`));
-        syncMirror();
-        setInterval(syncMirror, 60 * 1000).unref();
-        // Read-only: allow viewing and signing in/out, refuse every change.
-        app.use("/api", (req, res, next) => {
-            if (req.method === "GET" || req.method === "HEAD" || req.path === "/logout") return next();
-            res.status(403).json({ error: `This is a read-only copy of ${mirrorSource}. Make changes there.` });
-        });
-    }
-    app.use("/api", createApiRouter({ market, formbar, admin, stock, mirror }));
+    app.use("/api", createApiRouter({ market, formbar, admin, stock }));
     app.use(
         "/uploads",
         express.static(uploads.dir, {
@@ -152,13 +128,10 @@ async function main() {
     app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"] }));
     app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
-    // Close finished auctions and retry stuck deliveries in the background. A mirror doesn't: the
-    // real site does that, and doing it twice would move items and digipogs twice.
-    if (!mirror) {
-        setInterval(() => market.closeExpiredAuctions().catch((err) => console.error("[fbay] auction close failed", err)), 2000);
-        setInterval(() => market.processPayouts().catch((err) => console.error("[fbay] payouts failed", err)), 5000);
-        market.processPayouts();
-    }
+    // Close finished auctions and retry stuck deliveries in the background.
+    setInterval(() => market.closeExpiredAuctions().catch((err) => console.error("[fbay] auction close failed", err)), 2000);
+    setInterval(() => market.processPayouts().catch((err) => console.error("[fbay] payouts failed", err)), 5000);
+    market.processPayouts();
     setInterval(() => uploads.cleanUp(), 60 * 60 * 1000);
 
     app.listen(port, () => console.log(`[fbay] open http://localhost:${port}`));

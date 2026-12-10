@@ -2778,33 +2778,6 @@ table.simple th {
     margin-top: 0;
 }
 
-/* Read-only mirror (FBAY_MIRROR_URL) */
-.mirror-banner {
-    position: fixed;
-    left: 50%;
-    bottom: 12px;
-    transform: translateX(-50%);
-    z-index: 50;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 14px;
-    border-radius: 999px;
-    background: #1f2937;
-    color: #fff;
-    font-size: 13px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-    pointer-events: none;
-    white-space: nowrap;
-    max-width: calc(100vw - 24px);
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.mirror-banner .svg-icon {
-    flex: none;
-}
-
 /* Admin announcements */
 .announcement {
     text-align: center;

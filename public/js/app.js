@@ -2222,17 +2222,6 @@ async function boot() {
     document.addEventListener("keydown", unlockAudio, { once: true, capture: true });
     try {
         state.config = await loader.step("Connecting to Fbay...", () => api("GET", "/config"), 4);
-        if (state.config.mirror) {
-            // This server is a read-only copy of another Fbay site.
-            const banner = document.createElement("div");
-            banner.className = "mirror-banner";
-            let host = state.config.mirror.source;
-            try {
-                host = new URL(host).host;
-            } catch {}
-            banner.innerHTML = `${icon("shield", { size: 16 })} Read-only copy of <b>${esc(host)}</b>, updated every minute`;
-            document.body.appendChild(banner);
-        }
         await loader.step("Checking your sign-in...", () => refreshMe().catch(() => {}), 4);
         connectStream();
         // Signed in here before but the Formbar sign-in ran out: renew it instead of showing the login page.
