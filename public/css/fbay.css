@@ -226,6 +226,15 @@ main#view {
     border-top: 3px dotted #c9c9c9;
 }
 
+/* The top and bottom bars run the full width of the window, with the logo in the top-left corner. */
+.topbar,
+.bottombar {
+    margin-left: calc(50% - 50vw);
+    margin-right: calc(50% - 50vw);
+    padding-left: 24px;
+    padding-right: 24px;
+}
+
 .bottombar:has(.points:empty) {
     display: none;
 }
