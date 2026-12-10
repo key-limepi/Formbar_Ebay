@@ -11,6 +11,7 @@ const state = {
     user: null,
     digipogs: 0,
     unread: 0,
+    cartCount: 0,
     lastViewedListing: null,
     sell: null,
 };
@@ -60,6 +61,7 @@ async function refreshMe() {
     state.digipogs = me.digipogs || 0;
     state.unread = me.unread || 0;
     state.toPay = me.toPay || 0;
+    state.cartCount = me.cartCount || 0;
     renderChromeStatus();
 }
 
@@ -69,6 +71,10 @@ function renderChromeStatus() {
     const nb = $("#badge-notifications");
     nb.textContent = state.unread > 9 ? "9+" : state.unread;
     nb.classList.toggle("hidden", !state.unread);
+    $("#btn-cart").classList.toggle("hidden", !signedIn);
+    const cb = $("#badge-cart");
+    cb.textContent = state.cartCount > 9 ? "9+" : state.cartCount;
+    cb.classList.toggle("hidden", !state.cartCount);
     $("#points").innerHTML = signedIn
         ? `<div class="amount">${fmt(state.digipogs)}</div><div class="label">Digipogs</div>`
         : "";
@@ -105,8 +111,8 @@ function chrome({ title, logo = true, back = "#/", backLabel = "Back", left = ""
  * @param {string} opts.pinText
  * @param {string} opts.waitTitle
  * @param {(pin: string) => Promise<any>} opts.run
- * @param {string} opts.doneTitle
- * @param {string} opts.doneText
+ * @param {string|((result: any) => string)} opts.doneTitle
+ * @param {string|((result: any) => string)} opts.doneText - HTML.
  * @param {string} [opts.doneSound]
  * @returns {Promise<any|null>} The API result, or null if cancelled/failed.
  */
@@ -119,7 +125,9 @@ async function secureAction({ confirmTitle, confirmBody, pinText, waitTitle, run
         const result = await run(pin);
         await wait.finish();
         sfx.play(doneSound);
-        await dialog({ title: doneTitle, body: `<p>${doneText}</p>`, sound: null });
+        const title = typeof doneTitle === "function" ? doneTitle(result) : doneTitle;
+        const text = typeof doneText === "function" ? doneText(result) : doneText;
+        await dialog({ title, body: `<p>${text}</p>`, sound: null });
         refreshMe().catch(() => {});
         return result;
     } catch (err) {
@@ -337,6 +345,7 @@ async function renderListing(id) {
             ${l.quantity > 1 ? `<p class="muted">For all ${l.quantity}.</p>` : ""}
             <div class="row" style="margin-top:14px">
                 ${canAct ? `<button class="btn primary big" id="buy-btn" data-sfx="select">Buy It Now</button>` : ""}
+                ${canAct ? cartButton(l) : ""}
                 ${canAct && l.acceptOffers ? `<button class="btn big" id="offer-btn">Make Offer</button>` : ""}
             </div>
             ${l.acceptOffers ? `<p class="muted">The seller is open to offers.${l.pendingOffers ? ` ${l.pendingOffers} offer${l.pendingOffers === 1 ? "" : "s"} waiting.` : ""}</p>` : ""}
@@ -354,7 +363,7 @@ async function renderListing(id) {
                     ? `<div class="row" style="margin-top:14px">
                     <input class="field" id="bid-amount" type="number" min="${l.nextMinBid}" step="1" value="${l.nextMinBid}" style="width:150px">
                     <button class="btn primary big" id="bid-btn" data-sfx="select">Place Bid</button>
-                    ${l.price && l.bidCount === 0 ? `<button class="btn big" id="buy-btn">Buy It Now: ${fmt(l.price)}</button>` : ""}
+                    ${l.price && l.bidCount === 0 ? `<button class="btn big" id="buy-btn">Buy It Now: ${fmt(l.price)}</button>${cartButton(l)}` : ""}
                 </div>
                 <p class="muted">Enter ${fmt(l.nextMinBid)} or more. Nothing is charged now. If you win, you pay when the auction ends.</p>`
                     : ""
@@ -457,6 +466,20 @@ async function renderListing(id) {
             })
     );
     $("#buy-btn") && ($("#buy-btn").onclick = () => buyFlow(l));
+    $("#cart-add-btn") &&
+        ($("#cart-add-btn").onclick = async () => {
+            if (l.inCart) return (location.hash = "#/cart");
+            try {
+                const cart = await api("POST", `/cart/${l.id}`);
+                state.cartCount = cart.count;
+                renderChromeStatus();
+                sfx.play("reverb");
+                toast("Added to your cart", `${l.title}. ${cart.count} item${cart.count === 1 ? "" : "s"} in your cart.`, { sound: false });
+                renderListing(id);
+            } catch (err) {
+                errorDialog(err.message);
+            }
+        });
     $("#pay-btn") && ($("#pay-btn").onclick = () => payFlow(l));
     $("#unpaid-btn") &&
         ($("#unpaid-btn").onclick = async () => {
@@ -521,6 +544,112 @@ async function renderListing(id) {
  */
 function offerText(o) {
     return [o.pogs ? pogs(o.pogs) : null, ...o.items.map((i) => `${i.quantity}x ${i.name}`)].filter(Boolean).join(" + ");
+}
+
+/**
+ * "Add to Cart" button for a listing, or "In Cart" when it is already there.
+ * @param {Object} l - Listing detail.
+ * @returns {string}
+ */
+function cartButton(l) {
+    return l.inCart
+        ? `<button class="btn big" id="cart-add-btn" title="Go to your cart">${icon("cart", { size: 22 })} In Cart</button>`
+        : `<button class="btn big" id="cart-add-btn">${icon("cart", { size: 22 })} Add to Cart</button>`;
+}
+
+async function renderCart() {
+    const cart = await api("GET", "/cart");
+    state.cartCount = cart.count;
+    const ready = cart.items.filter((i) => i.available);
+    chrome({
+        title: "Your Cart",
+        back: () => (history.length > 1 ? history.back() : (location.hash = "#/shop")),
+        right: ready.length ? `<button class="btn primary big" id="cart-buy-top" data-sfx="select">Buy All (${ready.length})</button>` : "",
+    });
+    if (!cart.items.length) {
+        view.innerHTML = `<div class="empty"><span class="ico">${icon("cart", { size: 44 })}</span>Your cart is empty.<br>Add Buy It Now items to your cart and buy them all at once.<br><a class="btn" style="margin-top:14px" href="#/shop?type=sale">Shop Buy It Now</a></div>`;
+        return;
+    }
+    const sellers = new Set(ready.map((i) => i.seller.id)).size;
+    const after = state.digipogs - cart.total;
+    view.innerHTML = `<div class="cart-layout">
+        <div class="cart-list">${cart.items
+            .map(
+                (l) => `<div class="card cart-row${l.available ? "" : " unavailable"}">
+                <a href="#/listing/${l.id}">${art(cover(l), { qty: l.quantity })}</a>
+                <div>
+                    <a class="title" href="#/listing/${l.id}">${esc(l.title)}</a>
+                    <div class="muted">${esc(l.seller.displayName)} ${feedbackBadge(l.seller.feedback)}</div>
+                    ${l.available ? (l.type === "auction" ? `<span class="type-chip auction">Auction Buy It Now</span>` : l.discountPercent ? `<span class="type-chip sale">${l.discountPercent}% off</span>` : "") : `<div class="why">${esc(l.unavailableReason)}</div>`}
+                </div>
+                <div class="side">
+                    <span class="price">${l.available ? `<b>${fmt(l.price)}</b> <small class="muted">Digipogs</small>` : `<span class="muted">Unavailable</span>`}</span>
+                    <button class="btn small" data-remove="${l.id}" data-sfx="close">Remove</button>
+                </div>
+            </div>`
+            )
+            .join("")}</div>
+        <div class="panel cart-summary">
+            <h3>Order summary</h3>
+            <table class="simple">
+                <tr><td>${ready.length} item${ready.length === 1 ? "" : "s"} from ${sellers} seller${sellers === 1 ? "" : "s"}</td><td><b>${fmt(cart.total - cart.tax)}</b></td></tr>
+                ${cart.tax ? `<tr><td>Fbay sales tax (${state.config.taxPercent}%)</td><td><b>${fmt(cart.tax)}</b></td></tr>` : ""}
+                <tr><td>Total</td><td><b>${fmt(cart.total)}</b></td></tr>
+            </table>
+            <p class="muted">You have ${pogs(state.digipogs)}. After this: ${after < 0 ? `<b style="color:var(--bad)">not enough!</b>` : pogs(after)}.</p>
+            ${ready.length ? `<button class="btn primary big" id="cart-buy" data-sfx="select">Buy All (${ready.length})</button>` : `<p class="muted">Nothing in your cart can be bought right now.</p>`}
+            ${cart.items.length > ready.length ? `<p class="muted" style="font-size:14px">Unavailable items aren't included. Remove them to tidy up your cart.</p>` : ""}
+        </div>
+    </div>`;
+    view.querySelectorAll("[data-remove]").forEach(
+        (b) =>
+            (b.onclick = async () => {
+                try {
+                    const updated = await api("DELETE", `/cart/${b.dataset.remove}`);
+                    state.cartCount = updated.count;
+                    renderCart();
+                } catch (err) {
+                    errorDialog(err.message);
+                }
+            })
+    );
+    const buy = () => checkoutFlow(cart, ready);
+    $("#cart-buy") && ($("#cart-buy").onclick = buy);
+    $("#cart-buy-top") && ($("#cart-buy-top").onclick = buy);
+}
+
+/**
+ * Buy everything available in the cart with one PIN.
+ * @param {Object} cart
+ * @param {Object[]} ready - Available cart items.
+ */
+async function checkoutFlow(cart, ready) {
+    const list = `<table class="simple" style="margin:10px auto;max-width:420px">${ready
+        .map((l) => `<tr><td style="text-align:left">${esc(l.title)}<div class="muted" style="font-size:13px">from ${esc(l.seller.displayName)}</div></td><td><b>${fmt(l.price)}</b></td></tr>`)
+        .join("")}${cart.tax ? `<tr><td style="text-align:left" class="muted">Includes Fbay sales tax (${state.config.taxPercent}%)</td><td class="muted">${fmt(cart.tax)}</td></tr>` : ""}
+        <tr><td style="text-align:left">You pay</td><td><b>${fmt(cart.total)}</b></td></tr></table>`;
+    const after = state.digipogs - cart.total;
+    const result = await secureAction({
+        confirmTitle: `Buy ${ready.length} item${ready.length === 1 ? "" : "s"}?`,
+        confirmBody: `<p>Buy everything in your cart for <b>${pogs(cart.total)}</b>?</p>${list}
+            <p class="muted">You have ${pogs(state.digipogs)}. After this: ${after < 0 ? `<b style="color:var(--bad)">not enough!</b>` : pogs(after)}.</p>`,
+        pinText: `Pay ${pogs(cart.total)} for ${ready.length} item${ready.length === 1 ? "" : "s"}.`,
+        waitTitle: "Purchasing...",
+        run: (pin) => api("POST", "/cart/checkout", { listingIds: ready.map((l) => l.id), expectedTotal: cart.total, pin }),
+        doneTitle: (r) => (r.failed.length ? "Some items were bought" : "Purchase complete!"),
+        doneText: (r) =>
+            `You bought <b>${r.bought.map((b) => esc(b.title)).join(", ")}</b> for <b>${pogs(r.paid)}</b>. ${r.bought.length === 1 ? "It is" : "They are"} on the way to your Formbar inventory.` +
+            (r.failed.length
+                ? `<br><br><b style="color:var(--bad)">Couldn't buy ${r.failed.map((f) => esc(f.title)).join(", ")}:</b> ${esc(r.failed[0].error)} You weren't charged for ${r.failed.length === 1 ? "it" : "them"}, and ${r.failed.length === 1 ? "it's" : "they're"} still in your cart.`
+                : " Thank you for shopping on Fbay!"),
+        doneSound: "purchaseComplete",
+    });
+    if (result) {
+        state.cartCount = result.cart.count;
+        renderChromeStatus();
+    }
+    // Re-render either way: a failed checkout may mean prices or availability changed.
+    if (location.hash.startsWith("#/cart")) renderCart().catch((err) => errorDialog(err.message));
 }
 
 async function buyFlow(l) {
@@ -1028,6 +1157,7 @@ async function render() {
         else if (parts[0] === "shop") await renderShop(params);
         else if (parts[0] === "listing") await renderListing(Number(parts[1]));
         else if (parts[0] === "sell") await renderSell();
+        else if (parts[0] === "cart") await renderCart();
         else if (parts[0] === "my") await renderMy(parts[1]);
         else if (parts[0] === "user") await renderUser(Number(parts[1]));
         else if (parts[0] === "login") await renderLogin(params);
@@ -1105,6 +1235,8 @@ $("#btn-sound").onclick = () => {
 };
 
 $("#btn-settings").innerHTML = icon("gear", { size: 30 });
+$("#cart-icon").innerHTML = icon("cart", { size: 30 });
+$("#btn-cart").onclick = () => (location.hash = "#/cart");
 $("#btn-settings").onclick = () => (location.hash = "#/settings");
 
 $("#btn-notifications").onclick = async () => {
@@ -1138,6 +1270,7 @@ $("#btn-help").onclick = () =>
         left: true,
         body: `<ul class="help-list">
             <li><b>Buy It Now</b>: pay the price and the item is yours. Some sellers take <b>offers</b>.</li>
+            <li><b>Cart</b>: add Buy It Now items to your cart and buy them all at once with one PIN. Each seller is paid in one go.</li>
             <li><b>Auctions</b>: highest bid when time runs out wins. Bids in the last 30 seconds add 30 more seconds.</li>
             <li><b>Trades</b>: offer items from your inventory (and digipogs if you like).</li>
             <li><b>Escrow keeps everyone honest.</b> Listed items (and items offered in trades) are held by Fbay. When a deal finishes, Fbay delivers them to your Formbar inventory. If a listing ends or an offer is declined, the items come back automatically.</li>
@@ -1157,6 +1290,7 @@ const LOADING_TIPS = [
     "Bids cost nothing until you win. If someone outbids you, nothing is charged.",
     "Your PIN only goes to Formbar when you approve a payment, and is never saved.",
     "Tap Watch on a listing to keep an eye on it from My Fbay.",
+    "Add Buy It Now items to your cart and buy them all with one PIN.",
     "Bids in the last 30 seconds of an auction add 30 more seconds.",
     "Turn on dark mode in Settings.",
     "Listed items are held safely by Fbay until they sell.",

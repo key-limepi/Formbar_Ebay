@@ -210,3 +210,105 @@ test("two buyers at once: only one gets charged", async () => {
     await flush(market);
     assert.equal(pogs(formbar, 4) + pogs(formbar, 5), 2400 + 600 - 100);
 });
+
+test("cart: buy several listings at once, one payment per seller and one tax payment", async () => {
+    const { market, formbar, users } = await setup();
+    const a = await market.createListing(users[2], { type: "sale", itemId: 1, quantity: 1, price: 100, pin: "1234" });
+    const b = await market.createListing(users[2], { type: "sale", itemId: 6, quantity: 2, price: 50, pin: "1234" });
+    const c = await market.createListing(users[3], { type: "sale", itemId: 5, quantity: 1, price: 200, pin: "1234" });
+    for (const l of [a, b, c]) market.addToCart(users[4], l.id);
+    market.addToCart(users[4], a.id);
+    const cart = market.cart(users[4]);
+    assert.equal(cart.count, 3, "adding twice keeps one copy");
+    assert.equal(cart.total, 350);
+    assert.equal(cart.tax, 35);
+
+    const exchangesBefore = formbar.db.prepare("SELECT COUNT(*) AS n FROM mock_exchanges").get().n;
+    const result = await market.checkout(users[4], { listingIds: [a.id, b.id, c.id], expectedTotal: 350, pin: "1234" });
+    await flush(market);
+    assert.equal(result.bought.length, 3);
+    assert.equal(result.failed.length, 0);
+    assert.equal(result.paid, 350);
+    assert.equal(result.cart.count, 0, "bought listings leave the cart");
+    const buyerExchanges = formbar.db.prepare("SELECT COUNT(*) AS n FROM mock_exchanges WHERE id > ? AND from_id = 4").get(exchangesBefore).n;
+    assert.equal(buyerExchanges, 3, "two sellers plus one tax transfer");
+
+    assert.equal(pogs(formbar, 4), 2400 - 350, "buyer pays exactly the total");
+    assert.equal(pogs(formbar, 2), 1500 + afterFormbarTax(90 + 45));
+    assert.equal(pogs(formbar, 3), 900 + afterFormbarTax(180));
+    assert.equal(pogs(formbar, TAX_USER), afterFormbarTax(35));
+    assert.equal(qty(formbar, 4, 1), 3);
+    assert.equal(qty(formbar, 4, 6), 4);
+    assert.equal(qty(formbar, 4, 5), 1);
+    for (const l of [a, b, c]) assert.equal(market.detail(l.id).status, "sold");
+    assert.equal(market.db.prepare("SELECT SUM(amount) AS n FROM taxes WHERE payer_id = 4").get().n, 35);
+});
+
+test("cart: nothing moves when the price changed, the PIN is wrong or money is short", async () => {
+    const { market, formbar, users } = await setup();
+    const a = await market.createListing(users[2], { type: "sale", itemId: 1, quantity: 1, price: 400, pin: "1234" });
+    const b = await market.createListing(users[3], { type: "sale", itemId: 5, quantity: 1, price: 300, pin: "1234" });
+    market.addToCart(users[5], a.id);
+    market.addToCart(users[5], b.id);
+    const input = { listingIds: [a.id, b.id], expectedTotal: 700, pin: "1234" };
+
+    await assert.rejects(market.checkout(users[5], input), /only have 600/);
+    await assert.rejects(market.checkout(users[5], { ...input, pin: "0000" }), /PIN/);
+    await market.setDiscount(users[2], a.id, 50);
+    await assert.rejects(market.checkout(users[5], input), /Prices in your cart changed/);
+    assert.equal(pogs(formbar, 5), 600);
+    assert.equal(market.cart(users[5]).total, 500);
+
+    await market.checkout(users[5], { ...input, expectedTotal: 500 });
+    assert.equal(pogs(formbar, 5), 100);
+});
+
+test("cart: only Buy It Now listings, and sold listings show as unavailable", async () => {
+    const { market, users } = await setup();
+    const sale = await market.createListing(users[2], { type: "sale", itemId: 4, quantity: 1, price: 100, pin: "1234" });
+    const trade = await market.createListing(users[6], { type: "trade", itemId: 8, quantity: 1, tradeWants: "cat", pin: "1234" });
+    const auction = await market.createListing(users[3], { type: "auction", itemId: 2, quantity: 1, startPrice: 10, buyNowPrice: 50, durationMinutes: 5, pin: "1234" });
+    assert.throws(() => market.addToCart(users[2], sale.id), /your own listing/);
+    assert.throws(() => market.addToCart(users[4], trade.id), /Trade listings/);
+    market.addToCart(users[4], sale.id);
+    market.addToCart(users[4], auction.id);
+    assert.equal(market.cart(users[4]).total, 150);
+
+    await market.placeBid(users[5], auction.id, 10, "1234");
+    await market.buyNow(users[6], sale.id, "1234");
+    const cart = market.cart(users[4]);
+    assert.equal(cart.count, 2);
+    assert.equal(cart.total, 0);
+    assert.deepEqual(cart.items.map((i) => i.available), [false, false]);
+    await assert.rejects(market.checkout(users[4], { listingIds: [sale.id], expectedTotal: 100, pin: "1234" }), /can't be bought any more/);
+    assert.equal(market.removeFromCart(users[4], sale.id).count, 1);
+});
+
+test("cart: Buy It Now on a listing takes it out of your cart", async () => {
+    const { market, users } = await setup();
+    const sale = await market.createListing(users[2], { type: "sale", itemId: 4, quantity: 1, price: 100, pin: "1234" });
+    market.addToCart(users[4], sale.id);
+    await market.buyNow(users[4], sale.id, "1234");
+    assert.equal(market.cartCount(users[4]), 0);
+});
+
+test("cart: if paying one seller fails, the rest still goes through and the failed listing stays in the cart", async () => {
+    const { market, formbar, users } = await setup();
+    const a = await market.createListing(users[2], { type: "sale", itemId: 4, quantity: 1, price: 100, pin: "1234" });
+    const b = await market.createListing(users[3], { type: "sale", itemId: 5, quantity: 1, price: 200, pin: "1234" });
+    market.addToCart(users[4], a.id);
+    market.addToCart(users[4], b.id);
+    const realTransfer = formbar.transfer.bind(formbar);
+    formbar.transfer = async (opts) => {
+        if (opts.toId === 3) throw new Error("Formbar is having a moment.");
+        return realTransfer(opts);
+    };
+    const result = await market.checkout(users[4], { listingIds: [a.id, b.id], expectedTotal: 300, pin: "1234" });
+    await flush(market);
+    assert.deepEqual(result.bought.map((x) => x.id), [a.id]);
+    assert.deepEqual(result.failed.map((x) => x.id), [b.id]);
+    assert.equal(pogs(formbar, 4), 2400 - 100, "only the successful purchase is charged");
+    assert.equal(pogs(formbar, TAX_USER), afterFormbarTax(10), "tax only on what was bought");
+    assert.equal(market.detail(b.id).status, "active");
+    assert.deepEqual(result.cart.items.map((i) => i.id), [b.id]);
+});
