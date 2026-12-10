@@ -218,6 +218,7 @@ async function renderHome() {
             <a class="btn home-tile" href="#/sell"><span class="ico">${icon("tag", { size: 44 })}</span>Sell an Item<small>From your inventory</small></a>
             <a class="btn home-tile" href="#/my${state.toPay ? "/buying" : ""}" style="position:relative"><span class="ico">${icon("user", { size: 44 })}</span>My Fbay<small>${state.toPay ? `<b style="color:var(--bad)">${state.toPay} waiting for payment</b>` : "Selling, buying, deliveries"}</small>${state.toPay ? `<span class="badge">${state.toPay}</span>` : ""}</a>
             <a class="btn home-tile" href="#/settings"><span class="ico">${icon("gear", { size: 44 })}</span>Settings<small>Dark mode, music, sound</small></a>
+            ${state.user?.isAdmin ? `<a class="btn home-tile" href="#/admin"><span class="ico">${icon("shield", { size: 44 })}</span>Admin<small>Pool, bans, listings, refunds</small></a>` : ""}
         </div>
         <div class="ending-strip" id="home-ending"></div>
         <div class="ending-strip" id="home-new"></div>
@@ -332,7 +333,11 @@ async function renderListing(id) {
         const outcome =
             l.status === "sold" || l.status === "traded"
                 ? `${l.status === "traded" ? "Traded" : "Sold"} to <b>${esc(l.winner.displayName)}</b>${l.finalPrice ? ` for <b>${pogs(l.finalPrice)}</b>` : ""}`
-                : l.status === "canceled"
+                : l.status === "refunded"
+                  ? `Sold to <b>${esc(l.winner.displayName)}</b> for <b>${pogs(l.finalPrice)}</b>. An Fbay admin refunded <b>${pogs(l.refundedAmount)}</b> to the buyer.`
+                  : l.status === "removed"
+                  ? `An Fbay admin removed this listing.${l.removedReason ? ` Reason: ${esc(l.removedReason)}` : ""}`
+                  : l.status === "canceled"
                   ? "The seller ended this listing."
                   : l.status === "unpaid"
                     ? `${esc(l.winner?.displayName || "The winner")} didn't pay in time, so the sale was canceled.`
@@ -384,6 +389,15 @@ async function renderListing(id) {
                ${l.type === "sale" ? `<p>${l.discountPercent ? `Current discount: <b>${l.discountPercent}% off</b> (${fmt(l.price)} instead of ${fmt(l.originalPrice)}).` : "Add a percentage discount to help your listing sell."}</p>
                <button class="btn" id="discount-btn">${l.discountPercent ? "Change Discount" : "Add Discount"}</button>` : ""}
                <button class="btn danger" id="cancel-btn" ${l.type === "auction" && l.bidCount > 0 ? "disabled" : ""}>End Listing</button></div>`
+            : "";
+
+    const canRemove = ["active", "awaiting_payment"].includes(l.status);
+    const canRefund = ["sold", "traded"].includes(l.status) && l.finalPrice > 0;
+    const adminTools =
+        me?.isAdmin && (canRemove || canRefund)
+            ? `<div class="panel"><h3>${icon("shield", { size: 18 })} Admin</h3>
+               ${canRemove ? `<button class="btn danger" id="admin-remove-btn">Remove Listing</button>` : ""}
+               ${canRefund ? `<button class="btn" id="admin-refund-btn">Refund Buyer</button>` : ""}</div>`
             : "";
 
     const offersPanel = l.offers.length
@@ -441,6 +455,7 @@ async function renderListing(id) {
             <div class="row" style="margin-bottom:14px"><span class="type-chip ${l.type}">${TYPE_LABELS[l.type]}</span>${l.quantity > 1 ? `<span class="chip">Quantity: ${l.quantity}</span>` : ""}<span class="chip">${esc(l.item.name)}</span></div>
             ${pricePanel}
             ${sellerTools}
+            ${adminTools}
             ${offersPanel}
             <div class="panel"><h3>About this item</h3>
                 ${l.description ? `<p style="white-space:pre-wrap;font-size:17px">${esc(l.description)}</p>` : ""}
@@ -481,6 +496,8 @@ async function renderListing(id) {
             }
         });
     $("#pay-btn") && ($("#pay-btn").onclick = () => payFlow(l));
+    $("#admin-remove-btn") && ($("#admin-remove-btn").onclick = () => adminRemoveFlow(l, () => renderListing(id)));
+    $("#admin-refund-btn") && ($("#admin-refund-btn").onclick = () => adminRefundFlow(l, () => renderListing(id)));
     $("#unpaid-btn") &&
         ($("#unpaid-btn").onclick = async () => {
             if (!(await confirm("Cancel this sale?", `<p>${esc(l.winner.displayName)} didn't pay. ${esc(l.title)} will go back to your inventory and they get an unpaid mark.</p>`, "Cancel Sale", "Keep Waiting"))) return;
@@ -1141,6 +1158,313 @@ async function signOut() {
     location.hash = "#/login";
 }
 
+/* Admin panel (users in FBAY_ADMIN_IDS and teacher-level Formbar accounts) */
+
+const ADMIN_STATUSES = { "": "Any status", active: "Active", awaiting_payment: "Awaiting payment", sold: "Sold", traded: "Traded", refunded: "Refunded", removed: "Removed", canceled: "Canceled", ended: "Ended", unpaid: "Unpaid" };
+const ADMIN_ACTION_LABELS = { pool_deposit: "Added to pool", remove_listing: "Removed listing", refund: "Refunded", ban: "Banned", unban: "Unbanned" };
+
+/**
+ * Digipogs to send so the recipient gets `amount` after Formbar's 10% transfer tax (same as the server).
+ * @param {number} amount
+ * @returns {number}
+ */
+function grossUp(amount) {
+    let send = Math.ceil((amount * 10) / 9);
+    while (Math.floor((send * 9) / 10) < amount) send += 1;
+    return send;
+}
+
+/**
+ * A dialog with form fields. Resolves with {name: value} for every [name] field, or null if cancelled.
+ * @param {Object} opts
+ * @param {string} opts.title
+ * @param {string} opts.body - HTML with named inputs.
+ * @param {string} opts.ok
+ * @param {boolean} [opts.danger]
+ * @param {(values: Object, root: HTMLElement) => void} [opts.onChange]
+ * @returns {Promise<Object|null>}
+ */
+async function formDialog({ title, body, ok, danger = false, onChange }) {
+    const values = {};
+    const result = await dialog({
+        title,
+        left: true,
+        body: `<div class="admin-form">${body}</div>`,
+        actions: [{ label: "Cancel", value: false }, { label: ok, value: true, primary: !danger, danger }],
+        onMount(root) {
+            const read = () => {
+                root.querySelectorAll("[name]").forEach((el) => {
+                    if (el.type === "radio") {
+                        if (el.checked) values[el.name] = el.value;
+                    } else values[el.name] = el.value;
+                });
+                onChange?.(values, root);
+            };
+            root.addEventListener("input", read);
+            root.addEventListener("change", read);
+            read();
+        },
+    });
+    return result ? values : null;
+}
+
+/** Ask for a reason and remove a listing. */
+async function adminRemoveFlow(l, after) {
+    const values = await formDialog({
+        title: "Remove this listing?",
+        body: `<p><b>${esc(l.title)}</b> by ${esc(l.seller.displayName)}. The item goes back to the seller${l.status === "awaiting_payment" ? " and the buyer no longer has to pay" : ""}. Any offered items go back to their owners.</p>
+            <label>Reason (shown to the seller)<input class="field" name="reason" maxlength="200" placeholder="e.g. Not allowed on Fbay"></label>`,
+        ok: "Remove Listing",
+        danger: true,
+    });
+    if (!values) return;
+    try {
+        await api("POST", `/admin/listings/${l.id}/remove`, { reason: values.reason });
+        sfx.play("reverb");
+        toast("Listing removed", `${l.title} is on its way back to ${l.seller.displayName}.`, { sound: false });
+        after?.();
+    } catch (err) {
+        errorDialog(err.message);
+    }
+}
+
+/** Refund the buyer of a sale, from the admin's own account or the tax pool. */
+async function adminRefundFlow(l, after) {
+    const poolId = state.config.taxPoolId;
+    const costLine = (v) => {
+        const amount = Number(v.amount);
+        if (!Number.isInteger(amount) || amount < 1) return "Enter a whole number of digipogs.";
+        return `Sends <b>${fmt(grossUp(amount))}</b> digipogs from ${v.source === "pool" ? `pool #${poolId}` : "your account"} so ${esc(l.winner.displayName)} gets <b>${fmt(amount)}</b> after Formbar's 10% transfer tax.`;
+    };
+    const values = await formDialog({
+        title: "Refund this sale",
+        body: `<p><b>${esc(l.title)}</b>: ${esc(l.winner.displayName)} paid <b>${pogs(l.finalPrice)}</b> to ${esc(l.seller.displayName)}.</p>
+            <p class="muted">Fbay never holds digipogs, so the refund is paid by you or by the tax pool. The item is not taken back.</p>
+            <label>Amount the buyer gets back<input class="field" name="amount" type="number" min="1" max="${l.finalPrice}" step="1" value="${l.finalPrice}"></label>
+            <div><b>Pay the refund from</b></div>
+            <label class="choice"><input type="radio" name="source" value="self" checked> My Formbar account (my PIN)</label>
+            ${poolId ? `<label class="choice"><input type="radio" name="source" value="pool"> Tax pool #${poolId} (the pool's PIN)</label>` : ""}
+            <label>Reason (shown to the buyer and seller)<input class="field" name="reason" maxlength="200" placeholder="Optional"></label>
+            <p id="refund-cost"></p>`,
+        ok: "Continue",
+        onChange: (v, root) => (root.querySelector("#refund-cost").innerHTML = costLine(v)),
+    });
+    if (!values) return;
+    const amount = Number(values.amount);
+    if (!Number.isInteger(amount) || amount < 1 || amount > l.finalPrice) return errorDialog(`Enter a refund from 1 to ${l.finalPrice} digipogs.`);
+    const fromPool = values.source === "pool";
+    const result = await secureAction({
+        confirmTitle: "Send this refund?",
+        confirmBody: `<p>${costLine(values)}</p>`,
+        pinText: fromPool ? `Enter the PIN for pool #${poolId}.` : "Enter your Formbar PIN to pay the refund.",
+        waitTitle: "Sending refund...",
+        run: (pin) => api("POST", `/admin/listings/${l.id}/refund`, { amount, source: values.source, reason: values.reason, pin }),
+        doneTitle: "Refund sent",
+        doneText: `${esc(l.winner.displayName)} got ${pogs(amount)} back.`,
+        doneSound: "reverb",
+    });
+    if (result) after?.();
+}
+
+/** Add digipogs from the admin's own account to the tax pool. */
+async function adminPoolFlow(after) {
+    const poolId = state.config.taxPoolId;
+    const values = await formDialog({
+        title: `Add digipogs to pool #${poolId}`,
+        body: `<p class="muted">The digipogs come from your own Formbar account. Formbar keeps 10% of every transfer.</p>
+            <label>Digipogs to send<input class="field" name="amount" type="number" min="1" step="1" value="100"></label>
+            <p id="pool-note"></p>`,
+        ok: "Continue",
+        onChange: (v, root) => {
+            const n = Number(v.amount);
+            root.querySelector("#pool-note").innerHTML = Number.isInteger(n) && n > 0 ? `The pool receives <b>${fmt(Math.max(1, Math.floor(n * 0.9)))}</b> digipogs.` : "";
+        },
+    });
+    if (!values) return;
+    const amount = Number(values.amount);
+    if (!Number.isInteger(amount) || amount < 1) return errorDialog("Enter a whole number of digipogs.");
+    const result = await secureAction({
+        confirmTitle: "Send to the pool?",
+        confirmBody: `<p>Send <b>${pogs(amount)}</b> from your account to pool #${poolId}?</p>`,
+        pinText: "Enter your Formbar PIN to send the digipogs.",
+        waitTitle: "Sending to the pool...",
+        run: (pin) => api("POST", "/admin/pool", { amount, pin }),
+        doneTitle: "Sent!",
+        doneText: (r) => `Pool #${r.poolId} received ${pogs(r.poolReceives)}.`,
+    });
+    if (result) after?.();
+}
+
+/** Ban a user by ID. */
+async function adminBanFlow(user, after) {
+    const values = await formDialog({
+        title: `Ban ${user.displayName}?`,
+        body: `<p>They are signed out and can't use Fbay until unbanned. Their active listings are removed (items go back to them), their offers are withdrawn, their bids are dropped and any sale they haven't paid for is called off.</p>
+            <label>Reason (shown to them when they try to sign in)<input class="field" name="reason" maxlength="200" placeholder="Optional"></label>`,
+        ok: "Ban",
+        danger: true,
+    });
+    if (!values) return;
+    try {
+        const r = await api("POST", `/admin/users/${user.id}/ban`, { reason: values.reason });
+        sfx.play("reverb");
+        toast("User banned", `${user.displayName} is banned. ${r.removedListings} listing${r.removedListings === 1 ? "" : "s"} removed, ${r.withdrawnOffers} offer${r.withdrawnOffers === 1 ? "" : "s"} withdrawn.`, { sound: false });
+        after?.();
+    } catch (err) {
+        errorDialog(err.message);
+    }
+}
+
+async function adminUnbanFlow(user, after) {
+    if (!(await confirm(`Unban ${user.displayName}?`, "<p>They will be able to sign in and use Fbay again.</p>", "Unban", "Cancel"))) return;
+    try {
+        await api("POST", `/admin/users/${user.id}/unban`);
+        sfx.play("reverb");
+        toast("User unbanned", user.displayName, { sound: false });
+        after?.();
+    } catch (err) {
+        errorDialog(err.message);
+    }
+}
+
+/**
+ * @param {Object} u - User from /admin/users.
+ * @returns {string}
+ */
+function adminUserRow(u) {
+    const tags = [u.isAdmin ? `<span class="status-pill admin">admin</span>` : "", u.ban ? `<span class="status-pill banned">banned</span>` : ""].join(" ");
+    const action = u.isEscrow || u.isAdmin || u.id === state.user.id ? "" : u.ban ? `<button class="btn small" data-unban="${u.id}">Unban</button>` : `<button class="btn small danger" data-ban="${u.id}">Ban</button>`;
+    return `<tr><td class="muted">#${u.id}</td><td><a href="#/user/${u.id}"><b>${esc(u.displayName)}</b></a> ${tags}
+        ${u.ban ? `<div class="muted" style="font-size:13px">Banned by ${esc(u.ban.by.displayName)} ${ago(u.ban.createdAt)}${u.ban.reason ? `: “${esc(u.ban.reason)}”` : ""}</div>` : ""}</td>
+        <td>${u.activeListings ? `${u.activeListings} active` : ""}</td><td class="actions-cell">${action}</td></tr>`;
+}
+
+async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
+    if (!requireLogin()) return;
+    if (!state.user.isAdmin) {
+        chrome({ title: "Admin", back: "#/" });
+        view.innerHTML = `<div class="empty"><span class="ico">${icon("shield", { size: 44 })}</span>Only Fbay admins and teachers can open this page.</div>`;
+        return;
+    }
+    const tabs = { overview: "Overview", listings: "Listings", users: "Users" };
+    if (!tabs[tab]) tab = "overview";
+    const reload = () => renderAdmin(tab, params);
+    chrome({ title: "Admin Panel", back: "#/", right: state.config.taxPoolId ? `<button class="btn primary" id="admin-pool-btn">+ Add to Pool #${state.config.taxPoolId}</button>` : "" });
+    let body = "";
+
+    if (tab === "overview") {
+        const o = await api("GET", "/admin/overview");
+        const stat = (n, label) => `<div class="panel"><div class="n">${fmt(n)}</div><div class="muted">${label}</div></div>`;
+        body = `<div class="admin-stats">
+                ${stat(o.stats.activeListings, "Active listings")}
+                ${stat(o.stats.awaitingPayment, "Waiting for payment")}
+                ${stat(o.stats.sold, "Sold or traded")}
+                ${stat(o.stats.users, "Users seen")}
+                ${stat(o.stats.banned, "Banned")}
+                ${stat(o.stats.taxCollected, `Sales tax to pool #${o.taxPoolId}`)}
+                ${stat(o.stats.poolDeposits, "Added to pool by admins")}
+                ${o.stats.taxFailed ? stat(o.stats.taxFailed, "Sales tax that failed") : ""}
+                ${o.stats.failedDeliveries ? stat(o.stats.failedDeliveries, "Failed deliveries") : ""}
+            </div>
+            <div class="panel"><h3>Tax pool</h3><p style="margin:0">Every purchase pays a <b>${o.taxPercent}%</b> sales tax into Formbar pool <b>#${o.taxPoolId}</b>. Use <b>Add to Pool</b> to top it up from your own account.</p></div>
+            <div class="section-title">Admin log</div>
+            ${
+                o.actions.length
+                    ? `<table class="simple admin-table"><tr><th>When</th><th>Admin</th><th>Action</th><th>Details</th></tr>${o.actions
+                          .map(
+                              (a) => `<tr><td class="muted">${ago(a.createdAt)}</td><td>${esc(a.admin.displayName)}</td>
+                            <td><b>${esc(ADMIN_ACTION_LABELS[a.action] || a.action)}</b>${a.target ? ` ${esc(a.target.displayName)}` : ""}${a.listingId ? ` <a href="#/listing/${a.listingId}">listing #${a.listingId}</a>` : ""}${a.amount != null ? ` · ${pogs(a.amount)}` : ""}</td>
+                            <td class="muted">${esc(a.detail)}</td></tr>`
+                          )
+                          .join("")}</table>`
+                    : `<div class="empty">No admin actions yet.</div>`
+            }`;
+    } else if (tab === "listings") {
+        const search = params.get("search") || "";
+        const status = params.get("status") ?? "active";
+        const page = Number(params.get("page") || 1);
+        const data = await api("GET", `/admin/listings?${new URLSearchParams({ search, status, page })}`);
+        const priceOf = (l) => (l.finalPrice != null ? pogs(l.finalPrice) : l.type === "auction" ? pogs(l.currentBid ?? l.startPrice) : l.price != null ? pogs(l.price) : "Trade");
+        body = `<form class="filters" id="admin-search">
+                <input class="field search" name="search" type="search" placeholder="Title, item, seller, or ID" value="${esc(search)}" style="flex:1;min-width:220px">
+                <select class="field" name="status">${Object.entries(ADMIN_STATUSES).map(([k, v]) => `<option value="${k}"${k === status ? " selected" : ""}>${v}</option>`).join("")}</select>
+                <button class="btn" type="submit">${icon("search", { size: 20 })} Search</button>
+            </form>
+            ${
+                data.listings.length
+                    ? `<table class="simple admin-table"><tr><th>#</th><th>Listing</th><th>Seller</th><th>Buyer</th><th>Price</th><th>Status</th><th></th></tr>${data.listings
+                          .map(
+                              (l) => `<tr><td class="muted">${l.id}</td><td><a href="#/listing/${l.id}"><b>${esc(l.title)}</b></a><div class="muted" style="font-size:13px">${TYPE_LABELS[l.type]} · ${ago(l.updatedAt)}</div></td>
+                            <td>${esc(l.seller.displayName)}</td><td>${l.winner ? esc(l.winner.displayName) : ""}</td><td>${priceOf(l)}</td>
+                            <td><span class="status-pill ${l.status}">${esc(l.status.replace("_", " "))}</span>${l.refundedAmount ? `<div class="muted" style="font-size:12px">${fmt(l.refundedAmount)} refunded</div>` : ""}</td>
+                            <td class="actions-cell">${l.canRefund ? `<button class="btn small" data-refund="${l.id}">Refund</button>` : ""}${l.canRemove ? `<button class="btn small danger" data-remove="${l.id}">Remove</button>` : ""}</td></tr>`
+                          )
+                          .join("")}</table>
+                    <div class="row" style="justify-content:center;margin-top:12px">
+                        <button class="btn small" id="admin-prev" ${data.page <= 1 ? "disabled" : ""}>Previous</button>
+                        <span class="muted">Page ${data.page} of ${data.pages} · ${data.total} listing${data.total === 1 ? "" : "s"}</span>
+                        <button class="btn small" id="admin-next" ${data.page >= data.pages ? "disabled" : ""}>Next</button>
+                    </div>`
+                    : `<div class="empty">No listings match.</div>`
+            }`;
+        const go = (changes) => (location.hash = `#/admin/listings?${new URLSearchParams({ search, status, page: 1, ...changes })}`);
+        view.innerHTML = adminShell(tabs, tab, body);
+        $("#admin-search").onsubmit = (e) => {
+            e.preventDefault();
+            const f = new FormData(e.target);
+            go({ search: String(f.get("search")).trim(), status: f.get("status") });
+        };
+        $("#admin-prev") && ($("#admin-prev").onclick = () => go({ page: data.page - 1 }));
+        $("#admin-next") && ($("#admin-next").onclick = () => go({ page: data.page + 1 }));
+        const find = (id) => data.listings.find((l) => l.id === Number(id));
+        view.querySelectorAll("[data-remove]").forEach((b) => (b.onclick = () => adminRemoveFlow(find(b.dataset.remove), reload)));
+        view.querySelectorAll("[data-refund]").forEach((b) => (b.onclick = () => adminRefundFlow(find(b.dataset.refund), reload)));
+        bindAdminShell(tabs, reload);
+        return;
+    } else if (tab === "users") {
+        const search = params.get("search") || "";
+        const data = await api("GET", `/admin/users?${new URLSearchParams({ search })}`);
+        body = `<form class="filters" id="admin-search">
+                <input class="field search" name="search" type="search" placeholder="Name or user ID" value="${esc(search)}" style="flex:1;min-width:220px">
+                <button class="btn" type="submit">${icon("search", { size: 20 })} Search</button>
+                <button class="btn danger" type="button" id="ban-by-id">Ban by ID</button>
+            </form>
+            ${data.banned.length ? `<div class="section-title">Banned</div><table class="simple admin-table">${data.banned.map(adminUserRow).join("")}</table>` : ""}
+            <div class="section-title">${search ? "Matching users" : "Users"}</div>
+            ${data.users.length ? `<table class="simple admin-table">${data.users.map(adminUserRow).join("")}</table>` : `<div class="empty">No users match.</div>`}`;
+        view.innerHTML = adminShell(tabs, tab, body);
+        $("#admin-search").onsubmit = (e) => {
+            e.preventDefault();
+            location.hash = `#/admin/users?${new URLSearchParams({ search: String(new FormData(e.target).get("search")).trim() })}`;
+        };
+        const all = [...data.banned, ...data.users];
+        view.querySelectorAll("[data-ban]").forEach((b) => (b.onclick = () => adminBanFlow(all.find((u) => u.id === Number(b.dataset.ban)), reload)));
+        view.querySelectorAll("[data-unban]").forEach((b) => (b.onclick = () => adminUnbanFlow(all.find((u) => u.id === Number(b.dataset.unban)), reload)));
+        $("#ban-by-id").onclick = async () => {
+            const v = await formDialog({ title: "Ban by user ID", body: `<label>Formbar user ID<input class="field" name="id" type="number" min="1" step="1"></label>`, ok: "Next" });
+            const id = Number(v?.id);
+            if (!v) return;
+            if (!Number.isInteger(id) || id < 1) return errorDialog("Enter a Formbar user ID.");
+            adminBanFlow(all.find((u) => u.id === id) || { id, displayName: `User #${id}` }, reload);
+        };
+        bindAdminShell(tabs, reload);
+        return;
+    }
+    view.innerHTML = adminShell(tabs, tab, body);
+    bindAdminShell(tabs, reload);
+}
+
+function adminShell(tabs, tab, body) {
+    return `<div class="filters"><div class="tabs">${Object.entries(tabs)
+        .map(([k, v]) => `<button class="tab${k === tab ? " active" : ""}" data-admin-tab="${k}">${v}</button>`)
+        .join("")}</div></div>${body}`;
+}
+
+function bindAdminShell(tabs, reload) {
+    view.querySelectorAll("[data-admin-tab]").forEach((b) => (b.onclick = () => (location.hash = `#/admin/${b.dataset.adminTab}`)));
+    $("#admin-pool-btn") && ($("#admin-pool-btn").onclick = () => adminPoolFlow(reload));
+}
+
 /* Router */
 
 async function render() {
@@ -1162,6 +1486,7 @@ async function render() {
         else if (parts[0] === "user") await renderUser(Number(parts[1]));
         else if (parts[0] === "login") await renderLogin(params);
         else if (parts[0] === "settings") await renderSettings();
+        else if (parts[0] === "admin") await renderAdmin(parts[1], params);
         else location.hash = "#/";
     } catch (err) {
         if (err.status === 401) {
@@ -1276,7 +1601,7 @@ $("#btn-help").onclick = () =>
             <li><b>Escrow keeps everyone honest.</b> Listed items (and items offered in trades) are held by Fbay. When a deal finishes, Fbay delivers them to your Formbar inventory. If a listing ends or an offer is declined, the items come back automatically.</li>
             <li><b>Digipogs are only paid once, when a deal is made.</b> Bids and offers cost nothing until you win or the seller accepts. Winners have ${state.config.paymentHours} hours to pay.</li>
             <li>Sellers can add percentage-off discounts to active fixed-price listings. Discounts are based on the regular price and stay until changed or the listing sells.</li>
-            <li>Every purchase includes a <b>${state.config.taxPercent}% Fbay sales tax</b> paid to account #${state.config.taxUserId}. Formbar also takes its own ${state.config.formbarTransferTaxPercent}% on every digipog transfer.</li>
+            <li>Every purchase includes a <b>${state.config.taxPercent}% Fbay sales tax</b> paid into Formbar pool #${state.config.taxPoolId}. Formbar also takes its own ${state.config.formbarTransferTaxPercent}% on every digipog transfer.</li>
             <li>Every payment needs your <b>Formbar PIN</b>. It goes straight to Formbar and is never saved.</li>
             <li>Check <b>My Fbay → Deliveries</b> to see everything Fbay has sent you.</li>
         </ul>`,

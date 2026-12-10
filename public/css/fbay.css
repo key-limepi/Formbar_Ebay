@@ -976,9 +976,85 @@ table.simple th {
 }
 
 .status-pill.failed,
-.status-pill.declined {
+.status-pill.declined,
+.status-pill.removed,
+.status-pill.banned {
     background: #fde4e2;
     color: #c0392b;
+}
+
+/* Admin panel */
+.status-pill.refunded,
+.status-pill.admin {
+    background: #e2eefc;
+    color: #2a66b0;
+}
+
+:root[data-theme="dark"] .status-pill.refunded,
+:root[data-theme="dark"] .status-pill.admin {
+    background: #1c2c42;
+    color: #8fbcf3;
+}
+
+.admin-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.admin-stats .panel {
+    margin: 0;
+    padding: 14px 16px;
+}
+
+.admin-stats .panel + .panel {
+    margin-top: 0;
+}
+
+.admin-stats .n {
+    font-size: 28px;
+    font-weight: 800;
+}
+
+.admin-table td {
+    vertical-align: middle;
+}
+
+.admin-table a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.admin-table a:hover {
+    color: var(--accent-deep);
+    text-decoration: underline;
+}
+
+.admin-table .actions-cell {
+    white-space: nowrap;
+    text-align: right;
+}
+
+.admin-table .actions-cell .btn + .btn {
+    margin-left: 6px;
+}
+
+.admin-form label {
+    display: block;
+    margin-bottom: 12px;
+}
+
+.admin-form .field {
+    width: 100%;
+    margin-top: 4px;
+}
+
+.admin-form .choice {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 6px 0;
 }
 
 /* Sell wizard */
@@ -1913,7 +1989,9 @@ table.simple th {
 }
 
 :root[data-theme="dark"] .status-pill.failed,
-:root[data-theme="dark"] .status-pill.declined {
+:root[data-theme="dark"] .status-pill.declined,
+:root[data-theme="dark"] .status-pill.removed,
+:root[data-theme="dark"] .status-pill.banned {
     background: #45201d;
     color: #ff8f85;
 }

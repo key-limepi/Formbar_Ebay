@@ -6,7 +6,7 @@ const { Market } = require("../lib/market");
 
 // The mock applies Formbar RC's 10% transfer tax to every digipog credit, like the real server.
 const afterFormbarTax = (n) => (Math.floor(n * 0.9) > 1 ? Math.floor(n * 0.9) : 1);
-const TAX_USER = 90;
+const TAX_POOL = 77;
 
 /**
  * Fresh in-memory market with demo data.
@@ -16,7 +16,7 @@ async function setup() {
     const db = openDatabase(":memory:");
     const formbar = new MockFormbar(db);
     await formbar.init();
-    const market = new Market({ db, formbar, taxPercent: 10, taxUserId: TAX_USER });
+    const market = new Market({ db, formbar, taxPercent: 10, taxPoolId: TAX_POOL });
     const users = {};
     for (const u of formbar.listDemoUsers()) {
         market.rememberUser(u.id, u.displayName);
@@ -31,10 +31,11 @@ async function flush(market) {
     await market.processPayouts();
 }
 
+const poolPogs = (formbar, id) => formbar.db.prepare("SELECT digipogs FROM mock_pools WHERE id = ?").get(id).digipogs;
 const pogs = (formbar, id) => formbar.db.prepare("SELECT digipogs FROM mock_users WHERE id = ?").get(id).digipogs;
 const qty = (formbar, userId, itemId) => formbar.db.prepare("SELECT quantity FROM mock_inventory WHERE user_id = ? AND item_id = ?").get(userId, itemId)?.quantity ?? 0;
 
-test("buy it now: item via escrow, 90% to seller, 10% sales tax to user 90", async () => {
+test("buy it now: item via escrow, 90% to seller, 10% sales tax to pool 77", async () => {
     const { market, formbar, users } = await setup();
     const listing = await market.createListing(users[2], { type: "sale", itemId: 4, quantity: 1, price: 450, pin: "1234" });
     assert.equal(qty(formbar, 2, 4), 0);
@@ -45,7 +46,7 @@ test("buy it now: item via escrow, 90% to seller, 10% sales tax to user 90", asy
     assert.equal(qty(formbar, 4, 4), 1);
     assert.equal(pogs(formbar, 4), 2400 - 450, "buyer pays exactly the price");
     assert.equal(pogs(formbar, 2), 1500 + afterFormbarTax(405), "seller gets 405 minus Formbar's own tax");
-    assert.equal(pogs(formbar, TAX_USER), afterFormbarTax(45), "tax account gets 45 minus Formbar's own tax");
+    assert.equal(poolPogs(formbar, TAX_POOL), afterFormbarTax(45), "tax pool gets 45 minus Formbar's own tax");
     assert.equal(pogs(formbar, 1), 0, "escrow never holds digipogs");
     assert.equal(market.db.prepare("SELECT amount, status FROM taxes").get().amount, 45);
     await assert.rejects(market.buyNow(users[5], listing.id, "1234"), /ended/);
@@ -127,7 +128,7 @@ test("auction: bids cost nothing until the winner pays", async () => {
     assert.equal(qty(formbar, 6, 2), 2, "winner already had one golden pog");
     assert.equal(pogs(formbar, 6), 1000);
     assert.equal(pogs(formbar, 3), 900 + afterFormbarTax(180));
-    assert.equal(pogs(formbar, TAX_USER), afterFormbarTax(20));
+    assert.equal(poolPogs(formbar, TAX_POOL), afterFormbarTax(20));
 });
 
 test("unpaid auction: seller can cancel after the deadline and gets the item back", async () => {
@@ -156,7 +157,7 @@ test("trade: item-only offer completes on accept and other offers get their item
     assert.equal(qty(formbar, 2, 8), 1, "buyer got the holo card");
     assert.equal(qty(formbar, 6, 4), 1, "seller got the pixel cat");
     assert.equal(qty(formbar, 5, 11), 8, "losing offer returned");
-    assert.equal(pogs(formbar, TAX_USER), 0, "no digipogs, no tax");
+    assert.equal(poolPogs(formbar, TAX_POOL), 0, "no digipogs, no tax");
     assert.equal(market.detail(listing.id).status, "traded");
 });
 
@@ -173,7 +174,7 @@ test("trade with digipogs: accept waits for payment, then everything is delivere
     assert.equal(qty(formbar, 6, 4), 1);
     assert.equal(pogs(formbar, 2), 1400);
     assert.equal(pogs(formbar, 6), 1200 + afterFormbarTax(90));
-    assert.equal(pogs(formbar, TAX_USER), afterFormbarTax(10));
+    assert.equal(poolPogs(formbar, TAX_POOL), afterFormbarTax(10));
 });
 
 test("best offer on a sale: accept, pay, done", async () => {
@@ -236,7 +237,7 @@ test("cart: buy several listings at once, one payment per seller and one tax pay
     assert.equal(pogs(formbar, 4), 2400 - 350, "buyer pays exactly the total");
     assert.equal(pogs(formbar, 2), 1500 + afterFormbarTax(90 + 45));
     assert.equal(pogs(formbar, 3), 900 + afterFormbarTax(180));
-    assert.equal(pogs(formbar, TAX_USER), afterFormbarTax(35));
+    assert.equal(poolPogs(formbar, TAX_POOL), afterFormbarTax(35));
     assert.equal(qty(formbar, 4, 1), 3);
     assert.equal(qty(formbar, 4, 6), 4);
     assert.equal(qty(formbar, 4, 5), 1);
@@ -308,7 +309,7 @@ test("cart: if paying one seller fails, the rest still goes through and the fail
     assert.deepEqual(result.bought.map((x) => x.id), [a.id]);
     assert.deepEqual(result.failed.map((x) => x.id), [b.id]);
     assert.equal(pogs(formbar, 4), 2400 - 100, "only the successful purchase is charged");
-    assert.equal(pogs(formbar, TAX_USER), afterFormbarTax(10), "tax only on what was bought");
+    assert.equal(poolPogs(formbar, TAX_POOL), afterFormbarTax(10), "tax only on what was bought");
     assert.equal(market.detail(b.id).status, "active");
     assert.deepEqual(result.cart.items.map((i) => i.id), [b.id]);
 });
