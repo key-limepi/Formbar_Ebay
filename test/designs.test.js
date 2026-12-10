@@ -44,13 +44,14 @@ test("listings can mix symbol-and-color pictures with stock photos", async () =>
     );
 });
 
-test("profile pictures are symbol-and-color designs only", async () => {
+test("profile pictures are symbol-and-color designs or library photos only", async () => {
     const { market, users } = await setup();
     assert.equal(market.userAvatar(users[2].id), null);
     assert.equal(market.setAvatar(users[2].id, "design:paw:orange"), designImage("paw", "orange"));
     assert.equal(market.userAvatar(users[2].id), designImage("paw", "orange"));
-    assert.throws(() => market.setAvatar(users[2].id, "/uploads/0123456789abcdef0123456789abcdef.jpg"), /Pick a symbol and color/);
-    assert.throws(() => market.setAvatar(users[2].id, "design:paw:hotpink"), /Pick a symbol and color/);
+    assert.throws(() => market.setAvatar(users[2].id, "/uploads/0123456789abcdef0123456789abcdef.jpg"), /photo library, or a symbol and color/);
+    assert.throws(() => market.setAvatar(users[2].id, "design:paw:hotpink"), /photo library, or a symbol and color/);
+    assert.throws(() => market.setAvatar(users[2].id, "openverse:never-searched"), /photo library, or a symbol and color/);
     assert.equal(market.setAvatar(users[2].id, null), null);
     market.db.prepare("UPDATE users SET avatar = ? WHERE id = ?").run("/uploads/0123456789abcdef0123456789abcdef.jpg", users[2].id);
     assert.equal(market.userAvatar(users[2].id), null, "old uploaded pictures are not shown");

@@ -47,6 +47,8 @@ async function api(method, path, body) {
         data = await res.json();
     } catch {}
     if (!res.ok) {
+        // The Formbar sign-in ran out: renew it through Formbar. The page is leaving, so never settle.
+        if (res.status === 401 && data.signedOut && renewSignIn()) return new Promise(() => {});
         const err = new Error(data.error || `Request failed (${res.status}).`);
         err.status = res.status;
         throw err;
@@ -55,9 +57,30 @@ async function api(method, path, body) {
 }
 
 /** Reload balance and badge counts. */
+/** Set while this browser has a Fbay sign-in that can be renewed automatically. */
+const SIGNED_IN_KEY = "fbay.signedIn";
+
+/**
+ * Formbar sign-ins last 15 minutes. When one runs out, send the browser back through Formbar's
+ * sign-in page: if the user is still signed in to Formbar it comes straight back with a fresh
+ * sign-in, so they stay signed in to Fbay as long as they stay signed in to Formbar.
+ * Tries at most once a minute, so a sign-in that keeps failing can't loop.
+ * @returns {boolean} True if the browser is on its way to Formbar.
+ */
+function renewSignIn() {
+    if (!state.config?.formbarLoginEnabled || !localStorage.getItem(SIGNED_IN_KEY)) return false;
+    const last = Number(sessionStorage.getItem("fbay.renewedAt")) || 0;
+    if (Date.now() - last < 60_000) return false;
+    sessionStorage.setItem("fbay.renewedAt", String(Date.now()));
+    const next = location.hash.startsWith("#/login") ? "#/" : location.hash || "#/";
+    location.assign(`/api/auth/formbar/start?next=${encodeURIComponent(next)}`);
+    return true;
+}
+
 async function refreshMe() {
     const me = await api("GET", "/me");
     state.user = me.user;
+    if (me.user) localStorage.setItem(SIGNED_IN_KEY, "1");
     state.digipogs = me.digipogs || 0;
     state.unread = me.unread || 0;
     state.toPay = me.toPay || 0;
@@ -247,7 +270,7 @@ function mountDesignPicker(el, start, onChange, opts = {}) {
  * @param {string[]} takenIds - Pictures already on the listing.
  * @returns {Promise<Object|null>} The chosen picture, or null.
  */
-async function pickListingImage(query, takenIds) {
+async function pickListingImage(query, takenIds, opts = {}) {
     let designsReady = true;
     try {
         await loadDesigns();
@@ -255,7 +278,7 @@ async function pickListingImage(query, takenIds) {
         designsReady = false;
     }
     return dialog({
-        title: "Add a picture",
+        title: opts.title || "Add a picture",
         left: true,
         body: `<div class="tabs picker-tabs"><button type="button" class="tab active" data-pane="photos">${icon("picture", { size: 18 })} Photos</button>
                 <button type="button" class="tab" data-pane="design">${icon("star", { size: 18 })} Symbols &amp; colors</button></div>
@@ -279,12 +302,13 @@ async function pickListingImage(query, takenIds) {
             };
             root.querySelectorAll("[data-pane]").forEach((t) => (t.onclick = () => showPane(t.dataset.pane)));
             let choice = null;
-            if (designsReady) mountDesignPicker(root.querySelector("#design-picker"), null, (c) => (choice = c));
+            if (designsReady) mountDesignPicker(root.querySelector("#design-picker"), null, (c) => (choice = c), { round: opts.round });
             root.querySelector("#design-use").onclick = () => {
                 if (!choice) return;
                 const id = `design:${choice.symbol}:${choice.color}`;
                 const url = designImage(choice.symbol, choice.color);
                 if (takenIds.includes(id)) return toast("Already added", "That picture is already on this listing.", { sound: false });
+                if (opts.round) return close({ id });
                 close({ id, kind: "design", thumb: url, url, alt: "", credit: null, source: null, license: "" });
             };
             const results = root.querySelector("#stock-results");
@@ -1325,7 +1349,7 @@ async function renderSettings() {
                 ? `<div class="panel"><h3>Account</h3>
                     <div class="setting-row">
                         <div class="row">${avatar(state.user.displayName, { large: true, url: state.user.avatar })}
-                            <div><b>Profile picture</b><div class="muted">Pick a symbol and a color. It shows next to your name on listings and offers.</div></div></div>
+                            <div><b>Profile picture</b><div class="muted">Pick a photo from the ${esc(state.config.stockPhotos || "stock")} library, or a symbol and a color. It shows next to your name on listings and offers.</div></div></div>
                         <div class="row">
                             <button class="btn" id="avatar-choose">${icon("star", { size: 20 })} ${state.user.avatar ? "Change" : "Choose"}</button>
                             ${state.user.avatar ? `<button class="btn danger" id="avatar-remove">Remove</button>` : ""}
@@ -1348,26 +1372,8 @@ async function renderSettings() {
     };
     $("#avatar-choose") &&
         ($("#avatar-choose").onclick = async () => {
-            try {
-                await loadDesigns();
-            } catch (err) {
-                return errorDialog(err.message);
-            }
-            let choice = null;
-            const ok = await dialog({
-                title: "Profile picture",
-                left: true,
-                body: `<div id="avatar-picker"></div>`,
-                actions: [
-                    { label: "Cancel", value: false },
-                    { label: "Save", value: true, primary: true },
-                ],
-                onMount: (root) => {
-                    root.classList.add("stock-dialog");
-                    mountDesignPicker(root.querySelector("#avatar-picker"), null, (c) => (choice = c), { round: true });
-                },
-            });
-            if (ok && choice) saveAvatar(`design:${choice.symbol}:${choice.color}`);
+            const picked = await pickListingImage("", [], { title: "Profile picture", round: true });
+            if (picked) saveAvatar(picked.id);
         });
     $("#avatar-remove") && ($("#avatar-remove").onclick = () => saveAvatar(null));
     view.querySelectorAll("[data-theme-choice]").forEach(
@@ -1615,6 +1621,7 @@ async function renderLogin(params) {
 async function signOut() {
     if (!(await confirm("Sign out?", "<p>You can sign back in any time.</p>"))) return;
     await api("POST", "/logout");
+    localStorage.removeItem(SIGNED_IN_KEY);
     state.user = null;
     sfx.play("homeClose");
     connectStream();
@@ -2039,7 +2046,7 @@ const LOADING_TIPS = [
  */
 function trackForHash(hash = location.hash) {
     const page = (hash || "#/").slice(2).split(/[/?]/)[0];
-    return page === "login" ? "login" : page === "sell" ? "listing" : "shopping";
+    return ["login", "settings", "admin"].includes(page) ? "login" : page === "sell" ? "listing" : "shopping";
 }
 
 /**
@@ -2160,6 +2167,8 @@ async function boot() {
         state.config = await loader.step("Connecting to Fbay...", () => api("GET", "/config"), 4);
         await loader.step("Checking your sign-in...", () => refreshMe().catch(() => {}), 4);
         connectStream();
+        // Signed in here before but the Formbar sign-in ran out: renew it instead of showing the login page.
+        if (!state.user && renewSignIn()) return;
         if (!state.user && !location.hash.startsWith("#/login") && !location.hash.startsWith("#/shop") && !location.hash.startsWith("#/listing")) {
             location.hash = "#/login";
         }

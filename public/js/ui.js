@@ -139,8 +139,9 @@ export function art(item, opts = {}) {
  */
 export function avatar(name, opts = {}) {
     const size = opts.small ? " sm" : opts.large ? " lg" : "";
-    // Profile pictures are symbol-and-color designs the server draws as SVG data URLs.
-    if (opts.url && /^data:image\/svg\+xml,/.test(opts.url)) {
+    // Profile pictures are symbol-and-color designs the server draws as SVG data URLs, or photos
+    // from the stock photo library.
+    if (opts.url && /^(data:image\/svg\+xml,|https:\/\/(api\.openverse\.org|images\.unsplash\.com|plus\.unsplash\.com)\/)/.test(opts.url)) {
         return `<span class="avatar${size}"><img src="${esc(opts.url)}" alt="${esc(name)}"></span>`;
     }
     const initials = String(name || "?")

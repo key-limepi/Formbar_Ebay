@@ -164,3 +164,12 @@ test("a slow library gets a clear message", async () => {
     const { stock } = await setup({ fetchImpl: slow });
     await assert.rejects(stock.search("chest"), (err) => err.status === 504 && /taking too long/.test(err.message));
 });
+
+test("profile pictures can be library photos from a search", async () => {
+    const fetchImpl = fakeFetch({ "api.unsplash.com": unsplashResults });
+    const { market, users, stock } = await setup({ fetchImpl, unsplashKey: "test-key" });
+    await stock.search("apple");
+    assert.equal(market.setAvatar(users[2].id, "unsplash:Ab12_cd"), "https://images.unsplash.com/photo-1?w=400");
+    assert.equal(market.userAvatar(users[2].id), "https://images.unsplash.com/photo-1?w=400");
+    assert.throws(() => market.setAvatar(users[2].id, "unsplash:Evil1"), /photo library, or a symbol and color/, "a photo the search dropped can't be used");
+});
