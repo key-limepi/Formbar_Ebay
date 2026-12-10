@@ -5,7 +5,7 @@ const { MockFormbar, POOL_PIN } = require("./fake-formbar");
 const { Market } = require("../lib/market");
 const { Admin, grossUp } = require("../lib/admin");
 
-const POOL = 73;
+const POOL = 77;
 
 async function setup() {
     const db = openDatabase(":memory:");

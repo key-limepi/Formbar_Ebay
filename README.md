@@ -27,7 +27,7 @@ Fbay uses a Formbar account of its own as **escrow**.
 
 - **Items** are held in escrow. Listing an item moves it from the seller's Formbar inventory to escrow, and items offered in a trade go there too. When a deal finishes, Fbay delivers them. When a listing ends or an offer is declined, they go back. Deliveries retry until Formbar accepts them (see My Fbay > Deliveries).
 - **Digipogs are never held by Fbay.** Formbar RC takes a 10% tax on every digipog transfer, so routing digipogs through escrow would lose money on every refund. Instead, bids and offers are only checked (PIN and balance) and cost nothing. The buyer pays once, when a deal is made: on Buy It Now, when they win an auction, or when the seller accepts their offer. Winners have `FBAY_PAYMENT_HOURS` to pay. After that, the seller can cancel the sale and the buyer gets an "unpaid" mark on their profile.
-- **Sales tax**: every purchase sends `FBAY_TAX_PERCENT` (default 10%) of the price into Formbar digipog pool `FBAY_TAX_POOL_ID` (default **pool 73**). The seller gets the rest. Formbar's own 10% transfer tax still applies on top of each transfer.
+- **Sales tax**: every purchase sends `FBAY_TAX_PERCENT` (default 10%) of the price into Formbar digipog pool `FBAY_TAX_POOL_ID` (default **pool 77**). The seller gets the rest. Formbar's own 10% transfer tax still applies on top of each transfer.
 - Every transfer needs the user's **Formbar PIN**, entered on the Wii-style keypad. Fbay passes it straight to Formbar and never stores it.
 
 ## Setup
@@ -35,7 +35,7 @@ Fbay uses a Formbar account of its own as **escrow**.
 Requires Node.js 22.13 or newer (Fbay uses the built-in `node:sqlite`).
 
 1. On your Formbar server, create a normal account for **Fbay escrow** and set a PIN on it. Use this account for nothing else. In `.env`, give Fbay its email and password (`FBAY_ESCROW_EMAIL`, `FBAY_ESCROW_PASSWORD`) or its API key (`FBAY_ESCROW_API_KEY`), plus its PIN (`FBAY_ESCROW_PIN`).
-2. Make sure Formbar pool **#73** (or whatever you set `FBAY_TAX_POOL_ID` to) exists; it receives the sales tax.
+2. Make sure Formbar pool **#77** (or whatever you set `FBAY_TAX_POOL_ID` to) exists; it receives the sales tax.
 3. Configure and start Fbay:
 
 ```powershell
