@@ -14,6 +14,10 @@ const port = Number(process.env.PORT) || 8000;
 const dbPath = process.env.DATABASE_PATH || "./data/fbay.db";
 
 async function main() {
+    const isProduction = process.env.NODE_ENV === "production";
+    if (isProduction && String(process.env.SESSION_SECRET || "").length < 32) {
+        throw new Error("Set SESSION_SECRET to a random value of at least 32 characters before running Fbay in production.");
+    }
     const db = openDatabase(dbPath);
     const formbar = new FormbarClient({
         baseUrl: process.env.FORMBAR_URL || "http://localhost:420",
@@ -62,7 +66,8 @@ async function main() {
             secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex"),
             resave: false,
             saveUninitialized: false,
-            cookie: { httpOnly: true, sameSite: "lax", maxAge: 1000 * 60 * 60 * 12 },
+            proxy: isProduction,
+            cookie: { httpOnly: true, secure: isProduction, sameSite: "lax", maxAge: 1000 * 60 * 60 * 12 },
         })
     );
     const uploads = new Uploads({ db, dir: path.join(path.dirname(path.resolve(dbPath)), "uploads") });

@@ -218,6 +218,7 @@ async function renderHome() {
             <a class="btn home-tile" href="#/sell"><span class="ico">${icon("tag", { size: 44 })}</span>Sell an Item<small>From your inventory</small></a>
             <a class="btn home-tile" href="#/my${state.toPay ? "/buying" : ""}" style="position:relative"><span class="ico">${icon("user", { size: 44 })}</span>My Fbay<small>${state.toPay ? `<b style="color:var(--bad)">${state.toPay} waiting for payment</b>` : "Selling, buying, deliveries"}</small>${state.toPay ? `<span class="badge">${state.toPay}</span>` : ""}</a>
             <a class="btn home-tile" href="#/settings"><span class="ico">${icon("gear", { size: 44 })}</span>Settings<small>Dark mode, music, sound</small></a>
+            ${state.user?.admin ? `<a class="btn home-tile admin-home-tile" href="#/admin"><span class="ico">${icon("star", { size: 44 })}</span>Admin Panel<small>Marketplace overview and tools</small></a>` : ""}
         </div>
         <div class="ending-strip" id="home-ending"></div>
         <div class="ending-strip" id="home-new"></div>
@@ -1098,38 +1099,216 @@ async function renderSettings() {
     $("#settings-signout") && ($("#settings-signout").onclick = signOut);
 }
 
+const ADMIN_METRICS = {
+    newListings: "New listings",
+    sales: "Completed sales",
+    volume: "Sales volume",
+    bids: "Bids",
+    offers: "Offers",
+};
+
+function adminNumber(value) {
+    return Number(value || 0).toLocaleString();
+}
+
+function adminChartMarkup(summary, metrics, barStyle) {
+    return metrics.map((metric) => {
+        const values = summary.daily.map((day) => Number(day[metric]) || 0);
+        const max = Math.max(1, ...values);
+        const sum = values.reduce((total, value) => total + value, 0);
+        return `<section class="admin-chart-series">
+            <div class="admin-chart-heading"><b>${ADMIN_METRICS[metric]}</b><span>${metric === "volume" ? `${adminNumber(sum)} Digipogs` : adminNumber(sum)}</span></div>
+            <div class="admin-chart-bars ${barStyle}" style="--admin-days:${summary.daily.length}">
+                ${summary.daily.map((day, index) => {
+                    const value = Number(day[metric]) || 0;
+                    const height = value ? Math.max(4, Math.round((value / max) * 100)) : 0;
+                    const label = new Date(`${day.day}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+                    return `<div class="admin-bar-column" title="${esc(label)}: ${adminNumber(value)}${metric === "volume" ? " Digipogs" : ""}">
+                        <div class="admin-bar-track"><div class="admin-bar" style="height:${height}%"></div></div>
+                        <span>${index === 0 || index === summary.daily.length - 1 || index % Math.max(1, Math.ceil(summary.range / 7)) === 0 ? esc(label) : ""}</span>
+                    </div>`;
+                }).join("")}
+            </div>
+        </section>`;
+    }).join("");
+}
+
+function adminSpendersMarkup(spenders) {
+    const max = Math.max(1, ...spenders.map((spender) => spender.spent));
+    if (!spenders.length) return `<div class="empty admin-empty">No completed deals in this period.</div>`;
+    return `<div class="admin-spender-list">${spenders.map((spender, index) => `
+        <div class="admin-spender">
+            <div class="admin-spender-head"><span class="admin-rank">${index + 1}</span><b>${esc(spender.displayName)}</b><span>${adminNumber(spender.spent)} pogs</span></div>
+            <div class="admin-spender-track"><div class="admin-spender-fill" style="width:${Math.max(1, (spender.spent / max) * 100)}%"></div></div>
+            <small class="muted">${adminNumber(spender.purchases)} completed deal${spender.purchases === 1 ? "" : "s"}</small>
+        </div>`).join("")}</div>`;
+}
+
+function adminActivityMarkup(data) {
+    if (!data.rows.length) return `<div class="empty admin-empty">No activity matches this search.</div>`;
+    return `<div class="admin-log-list">${data.rows.map((entry) => {
+        const details = Object.entries(entry.details || {}).map(([key, value]) => `${key}: ${value}`).join(" · ");
+        return `<article class="admin-log-row">
+            <div class="admin-log-main"><b>${esc(entry.summary)}</b><span>${esc(entry.actorName)} · #${entry.actorId}</span></div>
+            <time>${esc(ago(entry.createdAt))}</time>
+            <div class="admin-log-meta"><span>${esc(entry.action)}</span>${details ? `<span>${esc(details)}</span>` : ""}<span>${esc(new Date(entry.createdAt).toLocaleString())}</span></div>
+        </article>`;
+    }).join("")}</div>
+    <div class="admin-pagination">
+        <span class="muted">${adminNumber(data.total)} event${data.total === 1 ? "" : "s"} · Page ${data.page} of ${Math.max(1, data.pages)}</span>
+        <div class="row"><button class="btn" id="admin-log-prev" ${data.page <= 1 ? "disabled" : ""}>Previous</button><button class="btn" id="admin-log-next" ${data.page >= data.pages ? "disabled" : ""}>Next</button></div>
+    </div>`;
+}
+
+async function loadAdminActivity() {
+    const params = new URLSearchParams({ q: state.adminQuery || "", page: String(state.adminPage || 1), pageSize: "25" });
+    const data = await api("GET", `/admin/activity?${params.toString()}`);
+    const target = $("#admin-activity-results");
+    if (!target) return;
+    target.innerHTML = adminActivityMarkup(data);
+    $("#admin-log-prev")?.addEventListener("click", () => {
+        state.adminPage = Math.max(1, (state.adminPage || 1) - 1);
+        loadAdminActivity().catch((err) => errorDialog(err.message));
+    });
+    $("#admin-log-next")?.addEventListener("click", () => {
+        state.adminPage = (state.adminPage || 1) + 1;
+        loadAdminActivity().catch((err) => errorDialog(err.message));
+    });
+}
+
+async function renderAdmin() {
+    if (!requireLogin()) return;
+    chrome({ title: "Admin Panel", back: "#/" });
+    if (!state.user?.admin) {
+        view.innerHTML = `<div class="empty"><span class="ico">${icon("warning", { size: 44 })}</span>This Formbar account is not authorized to open the admin panel.</div>`;
+        return;
+    }
+
+    state.adminRange ||= 30;
+    state.adminMetrics ||= ["newListings", "sales", "volume"];
+    state.adminBarStyle ||= "rounded";
+    state.adminPage ||= 1;
+    const summary = await api("GET", `/admin/summary?range=${state.adminRange}`);
+    const enabledMetrics = state.adminMetrics.filter((metric) => Object.hasOwn(ADMIN_METRICS, metric));
+    const estimates = summary.estimates;
+
+    view.innerHTML = `<div class="admin-page">
+        <div class="admin-intro"><div><div class="muted">Fbay operations</div><h2>Marketplace overview</h2><p class="muted">Live metrics from saved listings, payments, bids, offers, and audit events.</p></div><span class="type-chip status">Admin · #${state.user.id}</span></div>
+        <div class="admin-controls panel">
+            <label>Time range<select class="field" id="admin-range"><option value="7" ${summary.range === 7 ? "selected" : ""}>Last 7 days</option><option value="30" ${summary.range === 30 ? "selected" : ""}>Last 30 days</option><option value="90" ${summary.range === 90 ? "selected" : ""}>Last 90 days</option><option value="365" ${summary.range === 365 ? "selected" : ""}>Last 365 days</option></select></label>
+            <label>Bar appearance<select class="field" id="admin-bar-style"><option value="rounded" ${state.adminBarStyle === "rounded" ? "selected" : ""}>Rounded</option><option value="square" ${state.adminBarStyle === "square" ? "selected" : ""}>Square</option><option value="outline" ${state.adminBarStyle === "outline" ? "selected" : ""}>Outlined</option></select></label>
+        </div>
+
+        <div class="admin-stat-grid">
+            <article class="panel admin-stat"><span>Fbay users</span><b>${adminNumber(summary.totals.users)}</b><small>Seen in the marketplace</small></article>
+            <article class="panel admin-stat"><span>Active listings</span><b>${adminNumber(summary.totals.activeListings)}</b><small>${adminNumber(summary.totals.auctions)} active auctions</small></article>
+            <article class="panel admin-stat"><span>Completed sales</span><b>${adminNumber(summary.period.sales)}</b><small>Selected period</small></article>
+            <article class="panel admin-stat"><span>Sales volume</span><b>${adminNumber(summary.period.volume)}</b><small>Digipogs · selected period</small></article>
+            <article class="panel admin-stat"><span>Bids placed</span><b>${adminNumber(summary.period.bids)}</b><small>${adminNumber(summary.period.offers)} submitted offers</small></article>
+        </div>
+
+        <section class="panel admin-section">
+            <div class="admin-section-head"><div><h3>Marketplace activity</h3><p class="muted">Choose the statistics and date range shown in the chart.</p></div></div>
+            <div class="admin-metric-options">${Object.entries(ADMIN_METRICS).map(([key, label]) => `<label><input type="checkbox" data-admin-metric="${key}" ${enabledMetrics.includes(key) ? "checked" : ""}> ${label}</label>`).join("")}</div>
+            <div id="admin-charts">${enabledMetrics.length ? adminChartMarkup(summary, enabledMetrics, state.adminBarStyle) : `<div class="empty admin-empty">Select at least one statistic to display.</div>`}</div>
+        </section>
+
+        <div class="admin-two-column">
+            <section class="panel admin-section">
+                <div class="admin-section-head"><div><h3>Top spenders</h3><p class="muted">Ranked by digipogs spent on completed deals in this period.</p></div></div>
+                ${adminSpendersMarkup(summary.topSpenders)}
+            </section>
+            <section class="panel admin-section">
+                <div class="admin-section-head"><div><h3>Activity estimates</h3><p class="muted">A simple pace projection based on the selected period, not a guarantee.</p></div></div>
+                <div class="admin-estimates">
+                    <div><span>Average daily volume</span><b>${adminNumber(estimates.dailyAverageVolume)} pogs</b></div>
+                    <div><span>30-day volume at this pace</span><b>${adminNumber(estimates.projected30DayVolume)} pogs</b></div>
+                    <div><span>Average daily sales</span><b>${Number(estimates.dailyAverageSales).toLocaleString()}</b></div>
+                    <div><span>30-day sales at this pace</span><b>${adminNumber(estimates.projected30DaySales)}</b></div>
+                </div>
+            </section>
+        </div>
+
+        <section class="panel admin-section admin-pool-panel">
+            <div class="admin-section-head"><div><h3>Contribute to the Digipog Pool</h3><p class="muted">Send digipogs from your own Formbar balance directly to pool #${Number(state.config.poolId) || 77}.</p></div></div>
+            <form id="admin-pool-form" class="admin-pool-form">
+                <label>Amount<input class="field" id="admin-pool-amount" type="number" min="1" max="1000000" step="1" placeholder="Amount of Digipogs" required></label>
+                <button class="btn primary" type="submit">Contribute Digipogs</button>
+            </form>
+            <p class="muted admin-note">Your Formbar PIN is requested securely at confirmation and sent only to Formbar for this transfer.</p>
+        </section>
+
+        <section class="panel admin-section">
+            <div class="admin-section-head"><div><h3>Activity log</h3><p class="muted">Search marketplace activity and administrative actions.</p></div></div>
+            <form id="admin-log-search" class="admin-log-search"><input class="field" id="admin-log-query" type="search" maxlength="100" placeholder="Search actor, action, listing ID..." value="${esc(state.adminQuery || "")}"><button class="btn" type="submit">Search</button></form>
+            <div id="admin-activity-results"><div class="muted">Loading activity...</div></div>
+        </section>
+    </div>`;
+
+    $("#admin-range").onchange = async (event) => {
+        state.adminRange = Number(event.target.value);
+        await renderAdmin().catch((err) => errorDialog(err.message));
+    };
+    $("#admin-bar-style").onchange = (event) => {
+        state.adminBarStyle = event.target.value;
+        const currentMetrics = state.adminMetrics.filter((metric) => Object.hasOwn(ADMIN_METRICS, metric));
+        $("#admin-charts").innerHTML = currentMetrics.length ? adminChartMarkup(summary, currentMetrics, state.adminBarStyle) : `<div class="empty admin-empty">Select at least one statistic to display.</div>`;
+    };
+    view.querySelectorAll("[data-admin-metric]").forEach((input) => {
+        input.onchange = () => {
+            state.adminMetrics = [...view.querySelectorAll("[data-admin-metric]:checked")].map((el) => el.dataset.adminMetric);
+            const chartMetrics = state.adminMetrics.filter((metric) => Object.hasOwn(ADMIN_METRICS, metric));
+            $("#admin-charts").innerHTML = chartMetrics.length ? adminChartMarkup(summary, chartMetrics, state.adminBarStyle) : `<div class="empty admin-empty">Select at least one statistic to display.</div>`;
+        };
+    });
+    $("#admin-pool-form").onsubmit = async (event) => {
+        event.preventDefault();
+        const amount = Number($("#admin-pool-amount").value);
+        if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1_000_000) return errorDialog("Enter a whole-number amount from 1 to 1,000,000.");
+        const result = await secureAction({
+            confirmTitle: "Contribute to pool?",
+            confirmBody: `<p>Send <b>${adminNumber(amount)} Digipogs</b> from your Formbar balance to pool #${Number(state.config.poolId) || 77}.</p><p class="muted">Formbar's transfer tax may apply.</p>`,
+            pinText: "Enter your Formbar PIN to approve this pool contribution.",
+            waitTitle: "Sending Digipogs...",
+            run: (pin) => api("POST", "/admin/pool/contribute", { amount, pin }),
+            doneTitle: "Contribution sent",
+            doneText: (data) => `${adminNumber(data.amount)} Digipogs sent to pool #${data.poolId}.`,
+        });
+        if (result) {
+            $("#admin-pool-amount").value = "";
+            loadAdminActivity().catch((err) => errorDialog(err.message));
+        }
+    };
+    $("#admin-log-search").onsubmit = (event) => {
+        event.preventDefault();
+        state.adminQuery = $("#admin-log-query").value.trim();
+        state.adminPage = 1;
+        loadAdminActivity().catch((err) => errorDialog(err.message));
+    };
+    await loadAdminActivity();
+}
+
 async function renderLogin(params) {
     if (state.user) return (location.hash = params.get("next") || "#/");
     chrome({ title: "Sign In", back: null });
+    const message = params.get("error");
+    const enabled = Boolean(state.config?.formbarLoginEnabled);
     view.innerHTML = `<div class="login">
         <img class="logo" src="/img/fbay-logo.svg" alt="fbay">
         <h2 style="font-weight:500">Sign in with Formbar</h2>
-        <p class="muted">Use the same email and password you use for Formbar. Fbay never saves your password. Your PIN is only sent to Formbar when you approve a payment.</p>
-        <form class="stack" id="login-form" style="max-width:420px;margin:18px auto 0" onsubmit="return false">
-            <input class="field" id="login-email" type="email" placeholder="Formbar email" autocomplete="username" required>
-            <input class="field" id="login-password" type="password" placeholder="Password" autocomplete="current-password" required>
-            <button class="btn primary big" id="login-btn" type="submit" data-sfx="select">Sign In</button>
-        </form>
+        <p class="muted">Continue to Formbar's official Release Candidate sign-in page. Fbay never asks for or receives your Formbar password.</p>
+        ${message ? `<div class="panel login-message" role="alert">${esc(message)}</div>` : ""}
+        <div class="stack" style="max-width:420px;margin:18px auto 0">
+            <button class="btn primary big" id="formbar-login-btn" type="button" ${enabled ? "" : "disabled"} data-sfx="select">Continue to Formbar</button>
+            ${enabled ? "" : `<p class="muted login-setup-note">Formbar sign-in has not been configured by the Fbay administrator yet.</p>`}
+            <p class="muted login-footnote">Your Formbar session is exchanged securely on the Fbay server. Your access tokens are never sent to browser JavaScript.</p>
+        </div>
     </div>`;
-    const login = async (body) => {
-        try {
-            await api("POST", "/login", body);
-            await refreshMe();
-            sfx.play("welcome");
-            connectStream();
-            location.hash = params.get("next") || "#/";
-        } catch (err) {
-            errorDialog(err.message, "Couldn't sign in");
-        }
+    const button = $("#formbar-login-btn");
+    if (enabled) button.onclick = () => {
+        const next = params.get("next") || "#/";
+        window.location.assign(`/api/auth/formbar/start?next=${encodeURIComponent(next)}`);
     };
-    $("#login-form").onsubmit = (e) => {
-        e.preventDefault();
-        const email = $("#login-email").value.trim();
-        const password = $("#login-password").value;
-        if (!email || !password) return errorDialog("Enter your Formbar email and password.", "Couldn't sign in");
-        login({ email, password });
-    };
-    $("#login-email").focus();
 }
 
 async function signOut() {
@@ -1162,6 +1341,7 @@ async function render() {
         else if (parts[0] === "user") await renderUser(Number(parts[1]));
         else if (parts[0] === "login") await renderLogin(params);
         else if (parts[0] === "settings") await renderSettings();
+        else if (parts[0] === "admin") await renderAdmin();
         else location.hash = "#/";
     } catch (err) {
         if (err.status === 401) {

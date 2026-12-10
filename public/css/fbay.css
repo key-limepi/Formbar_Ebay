@@ -2031,3 +2031,445 @@ table.simple th {
 :root[data-theme="dark"] .cart-row.unavailable {
     border-color: #4a4360;
 }
+
+/* Admin dashboard - uses the same Wii Shop panels, typography and purple accent. */
+.admin-home-tile {
+    border-color: var(--accent-soft);
+}
+
+.admin-page {
+    width: min(100%, 980px);
+    margin: 0 auto;
+    padding-bottom: 28px;
+}
+
+.admin-intro,
+.admin-section-head,
+.admin-chart-heading,
+.admin-spender-head,
+.admin-pagination,
+.admin-log-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.admin-intro {
+    margin: 2px 0 16px;
+}
+
+.admin-intro h2 {
+    margin: 2px 0 4px;
+    font-size: 27px;
+    font-weight: 600;
+}
+
+.admin-intro p,
+.admin-section-head p {
+    margin: 0;
+}
+
+.admin-controls {
+    display: flex;
+    align-items: end;
+    gap: 14px;
+    margin-bottom: 14px;
+}
+
+.admin-controls label,
+.admin-pool-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 180px;
+    color: var(--wii-text-light);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.admin-controls .field {
+    min-width: 180px;
+    padding: 7px 11px;
+    min-height: 42px;
+}
+
+.admin-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.admin-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 14px;
+}
+
+.admin-stat span {
+    color: var(--wii-text-light);
+    font-size: 13px;
+}
+
+.admin-stat b {
+    font-size: clamp(20px, 2.5vw, 28px);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.admin-stat small {
+    color: var(--wii-text-light);
+    font-size: 12px;
+}
+
+.admin-section {
+    margin-bottom: 14px;
+}
+
+.admin-section h3 {
+    margin-bottom: 4px;
+}
+
+.admin-section-head {
+    margin-bottom: 12px;
+}
+
+.admin-metric-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin: 4px 0 14px;
+}
+
+.admin-metric-options label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--wii-text-light);
+    font-size: 14px;
+}
+
+.admin-metric-options input {
+    accent-color: var(--accent);
+    width: 16px;
+    height: 16px;
+}
+
+.admin-chart-series + .admin-chart-series {
+    border-top: 1px dotted var(--wii-line);
+    margin-top: 18px;
+    padding-top: 14px;
+}
+
+.admin-chart-heading {
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+.admin-chart-heading span {
+    color: var(--wii-text-light);
+    white-space: nowrap;
+}
+
+.admin-chart-bars {
+    display: grid;
+    grid-template-columns: repeat(var(--admin-days, 30), minmax(0, 1fr));
+    gap: 4px;
+    align-items: stretch;
+    min-height: 140px;
+}
+
+.admin-bar-column {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-width: 0;
+    gap: 5px;
+    text-align: center;
+}
+
+.admin-bar-track {
+    height: 112px;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+    border-radius: 5px 5px 0 0;
+    background: rgba(155, 77, 234, 0.055);
+}
+
+.admin-bar {
+    width: 100%;
+    min-height: 0;
+    background: linear-gradient(180deg, #b77af0, var(--accent-dark));
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.admin-chart-bars.square .admin-bar-track,
+.admin-chart-bars.square .admin-bar {
+    border-radius: 0;
+}
+
+.admin-chart-bars.outline .admin-bar {
+    background: rgba(155, 77, 234, 0.08);
+    border: 2px solid var(--accent);
+    border-bottom: 0;
+    box-shadow: none;
+}
+
+.admin-bar-column span {
+    min-height: 14px;
+    overflow: hidden;
+    color: var(--wii-text-light);
+    font-size: 10px;
+    white-space: nowrap;
+}
+
+.admin-two-column {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: stretch;
+}
+
+.admin-spender + .admin-spender {
+    margin-top: 14px;
+}
+
+.admin-spender-head {
+    font-size: 14px;
+}
+
+.admin-spender-head b {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.admin-spender-head > span:last-child {
+    white-space: nowrap;
+}
+
+.admin-rank {
+    display: inline-grid;
+    place-items: center;
+    width: 23px;
+    height: 23px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent-deep);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.admin-spender-track {
+    height: 8px;
+    margin: 7px 0 4px 35px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: rgba(155, 77, 234, 0.09);
+}
+
+.admin-spender-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #b77af0, var(--accent-dark));
+}
+
+.admin-spender small {
+    display: block;
+    margin-left: 35px;
+    font-size: 12px;
+}
+
+.admin-estimates {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+
+.admin-estimates div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 11px;
+    border-radius: 12px;
+    background: rgba(155, 77, 234, 0.055);
+}
+
+.admin-estimates span {
+    color: var(--wii-text-light);
+    font-size: 12px;
+}
+
+.admin-estimates b {
+    font-size: 19px;
+}
+
+.admin-pool-form {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.admin-pool-form .field {
+    min-width: 230px;
+}
+
+.admin-note {
+    margin: 10px 0 0;
+    font-size: 12px;
+}
+
+.admin-log-search {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.admin-log-search .field {
+    flex: 1;
+    min-width: 0;
+}
+
+.admin-log-row {
+    align-items: flex-start;
+    padding: 11px 0;
+    border-top: 1px dotted var(--wii-line);
+}
+
+.admin-log-main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+}
+
+.admin-log-main b {
+    font-size: 14px;
+}
+
+.admin-log-main span,
+.admin-log-meta,
+.admin-log-row time {
+    color: var(--wii-text-light);
+    font-size: 12px;
+}
+
+.admin-log-row time {
+    flex: none;
+    white-space: nowrap;
+}
+
+.admin-log-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 120px;
+    max-width: 240px;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+.admin-pagination {
+    padding-top: 12px;
+    border-top: 1px dotted var(--wii-line);
+}
+
+.admin-pagination .btn {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 13px;
+}
+
+.admin-empty {
+    padding: 18px 8px;
+    font-size: 14px;
+}
+
+.login-message {
+    max-width: 540px;
+    margin: 14px auto;
+    color: var(--bad);
+    font-size: 14px;
+}
+
+.login-footnote,
+.login-setup-note {
+    max-width: 420px;
+    margin: 0 auto;
+    font-size: 13px;
+    text-align: center;
+}
+
+
+:root[data-theme="dark"] .admin-bar-track,
+:root[data-theme="dark"] .admin-estimates div {
+    background: rgba(155, 77, 234, 0.12);
+}
+
+:root[data-theme="dark"] .admin-rank {
+    background: #493264;
+    color: #eadbff;
+}
+
+:root[data-theme="dark"] .admin-log-row,
+:root[data-theme="dark"] .admin-chart-series + .admin-chart-series,
+:root[data-theme="dark"] .admin-pagination {
+    border-color: #3d3650;
+}
+
+@media (max-width: 820px) {
+    .admin-stat-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .admin-two-column {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 560px) {
+    .admin-intro,
+    .admin-controls,
+    .admin-log-row {
+        align-items: stretch;
+        flex-direction: column;
+    }
+    .admin-controls label,
+    .admin-controls .field {
+        width: 100%;
+    }
+    .admin-estimates {
+        grid-template-columns: 1fr;
+    }
+    .admin-log-meta {
+        text-align: left;
+        max-width: none;
+    }
+    .admin-pagination {
+        align-items: flex-start;
+    }
+}
+
+.notif.unread {
+    background: rgba(155, 77, 234, 0.09);
+    box-shadow: inset 3px 0 rgba(155, 77, 234, 0.45);
+}
+
+.notif.unread:hover {
+    background: rgba(155, 77, 234, 0.15);
+}
+
+:root[data-theme="dark"] .notif.unread {
+    background: rgba(155, 77, 234, 0.16);
+    box-shadow: inset 3px 0 rgba(190, 145, 245, 0.75);
+}
+
+:root[data-theme="dark"] .notif.unread:hover {
+    background: rgba(155, 77, 234, 0.24);
+}

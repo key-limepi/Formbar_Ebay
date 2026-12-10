@@ -21,19 +21,43 @@ Fbay uses a Formbar account of its own as **escrow**.
 
 ## Setup
 
-Requires Node.js 22.13 or newer (Fbay uses the built-in `node:sqlite`).
+Requires Node.js 22.13 or newer (Fbay uses the built-in `node:sqlite`). This project is configured for the **Formbar.js RC instance only**.
 
-1. On your Formbar server, create a normal account for **Fbay escrow** and set a PIN on it. Use this account for nothing else. In `.env`, give Fbay its email and password (`FBAY_ESCROW_EMAIL`, `FBAY_ESCROW_PASSWORD`) or its API key (`FBAY_ESCROW_API_KEY`), plus its PIN (`FBAY_ESCROW_PIN`).
-2. Make sure user **#90** (or whatever you set `FBAY_TAX_USER_ID` to) exists; it receives the sales tax.
-3. Configure and start Fbay:
+1. On the Formbar RC instance, create a normal account for **Fbay escrow** and set a PIN on it. Use this account for nothing else. In `.env`, give Fbay its email and password (`FBAY_ESCROW_EMAIL`, `FBAY_ESCROW_PASSWORD`) or its API key (`FBAY_ESCROW_API_KEY`), plus its PIN (`FBAY_ESCROW_PIN`). The escrow credentials are used only by the server.
+2. Register Fbay as an OAuth application on the same Formbar RC instance. The redirect URI must exactly match the value of `FBAY_PUBLIC_URL` followed by `/api/auth/formbar/callback`. Do not include a trailing slash in `FBAY_PUBLIC_URL`. Formbar's RC HTTP API supports app registration and the OAuth authorization-code flow. Example registration request (run it from a trusted machine using an access token for your Formbar account):
 
 ```powershell
-copy .env.example .env   # then fill in FORMBAR_URL and the FBAY_ESCROW_ settings
+$body = @{
+  name = "Fbay"
+  description = "Fbay marketplace sign-in"
+  redirectUris = @("https://fbay.example.com/api/auth/formbar/callback")
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post `
+  -Uri "https://formbarapi.yorktechapps.com/api/v1/apps/register" `
+  -Headers @{ Authorization = "Bearer YOUR_FORMBAR_ACCESS_TOKEN" } `
+  -ContentType "application/json" -Body $body
+```
+
+Use the returned `appId` as `FBAY_OAUTH_CLIENT_ID` and `apiSecret` as `FBAY_OAUTH_CLIENT_SECRET`. Keep the secret only in `.env`. Replace the sample domain with the exact public HTTPS origin where Fbay is hosted.
+3. Edit `config.js` and add the Formbar user IDs allowed to administer Fbay. For example, change `adminFormbarIds: []` to `adminFormbarIds: [12345]`. Admin access is checked on the server against the authenticated Formbar ID. The Digipog pool ID is configured there too and defaults to **77**.
+4. Make sure user **#90** (or whatever you set `FBAY_TAX_USER_ID` to) exists; it receives the Fbay sales tax.
+5. Configure and start Fbay:
+
+```powershell
+copy .env.example .env   # fill in the OAuth, public URL, SESSION_SECRET, FORMBAR_URL and escrow settings
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"  # paste output into SESSION_SECRET
 npm install
 npm start                # http://localhost:8000
 ```
 
-Users sign in with their normal Formbar email and password. Fbay passes them to Formbar's `/auth/login` once and keeps only the login tokens Formbar returns, on the server, refreshing them as they expire. Shoppers' passwords are never stored. The escrow account's own sign-in lives only in `.env`.
+The sign-in button sends shoppers to Formbar's hosted RC login page at `https://formbeta.yorktechapps.com/oauth`. Formbar then returns an authorization code to Fbay's callback. Fbay validates the one-time state, exchanges the code server-to-server, and keeps the access and refresh tokens on the server. The Formbar password is entered only on Formbar's own page; it is never posted to Fbay. The browser receives only an HttpOnly session cookie. Production deployments must use HTTPS and a random `SESSION_SECRET` of at least 32 characters.
+
+## Admin panel
+
+Add trusted Formbar user IDs to `adminFormbarIds` in `config.js`. The dashboard is available at **Admin Panel** on the Fbay home screen and provides real marketplace totals, date-filtered activity graphs, top spenders, pace-based estimates, searchable audit events, and a PIN-confirmed contribution action to the configured Digipog pool. A pool contribution transfers digipogs directly from the signed-in admin's Formbar balance to the pool; Fbay does not hold the contribution. Passwords, OAuth tokens, and PINs are not written to the activity log.
+
+The activity log records successful marketplace actions and admin pool contributions from the point this update is installed. Historical activity that was not logged by an older version cannot be reconstructed from the database.
 
 ## Development
 
@@ -47,7 +71,7 @@ The tests drive the marketplace against a fake Formbar (`test/fake-formbar.js`, 
 |---|---|
 | `server.js` | Express app, background timers (auction closing, delivery retries) |
 | `lib/market.js` | Marketplace rules: listings, bids, offers, payments, deliveries |
-| `lib/formbar.js` | Formbar RC API client (`/auth/login`, `/auth/refresh`, `/user`, `/exchanges`, `/user/:id/pin/verify`) |
+| `lib/formbar.js` | Formbar RC API client (OAuth code exchange, token refresh, `/user`, `/exchanges`) |
 | `test/fake-formbar.js` | Fake Formbar used only by the tests |
 | `lib/routes.js` | JSON API and the live-update stream |
 | `lib/uploads.js` | Storage and cleanup for existing uploaded pictures |
