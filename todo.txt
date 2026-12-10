@@ -1,0 +1,5 @@
+- Make it so players can make an "infinite shop" where they can sell infinite items from their own games, allowing people to have a centralized markerplace with no "stock" to deal with
+
+- Give unread notifications a purple tint
+
+- Add a teacher panel
