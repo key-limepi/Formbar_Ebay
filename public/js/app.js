@@ -609,6 +609,14 @@ async function renderListing(id) {
         </div>`;
     } else if (l.type === "auction") {
         const ends = new Date(l.endsAt);
+        // Max bids: you say the most you'll pay and Fbay bids for you. Only you see your max.
+        const winning = Boolean(me && l.highBidder?.id === me.id);
+        const minMax = winning && l.myMaxBid ? l.myMaxBid + 1 : l.nextMinBid;
+        const maxNote = winning
+            ? `<p style="margin:10px 0 0"><b style="color:var(--good)">You're winning.</b> Your max bid is <b>${pogs(l.myMaxBid ?? l.currentBid)}</b> (only you can see it). You can raise it; that won't raise the price.</p>`
+            : l.myMaxBid
+              ? `<p style="margin:10px 0 0"><b style="color:var(--bad)">You've been outbid.</b> Your max was ${pogs(l.myMaxBid)}. Raise it to get back on top.</p>`
+              : "";
         pricePanel = `<div class="panel">
             <dl class="kv">
                 <dt>${l.currentBid != null ? "Current bid" : "Starting bid"}</dt><dd class="big-price">${fmt(l.currentBid ?? l.startPrice)} <small>Digipogs</small></dd>
@@ -617,12 +625,13 @@ async function renderListing(id) {
             </dl>
             ${
                 canAct
-                    ? `<div class="row" style="margin-top:14px">
-                    <input class="field" id="bid-amount" type="number" min="${l.nextMinBid}" step="1" value="${l.nextMinBid}" style="width:150px">
-                    <button class="btn primary big" id="bid-btn" data-sfx="select">Place Bid</button>
+                    ? `${maxNote}<div class="row" style="margin-top:14px">
+                    <label class="muted" style="display:flex;flex-direction:column;gap:4px">Your max bid
+                    <input class="field" id="bid-amount" type="number" min="${minMax}" step="1" value="${minMax}" style="width:150px"></label>
+                    <button class="btn primary big" id="bid-btn" data-sfx="select">${winning ? "Raise Max Bid" : "Place Bid"}</button>
                     ${l.price && l.bidCount === 0 ? `<button class="btn big" id="buy-btn">Buy It Now: ${fmt(l.price)}</button>${cartButton(l)}` : ""}
                 </div>
-                <p class="muted">Enter ${fmt(l.nextMinBid)} or more. Nothing is charged now. If you win, you pay when the auction ends.</p>`
+                <p class="muted">Enter the most you'd pay (${fmt(minMax)} or more). Fbay bids for you, only as much as it takes to keep you on top, up to your max. Nothing is charged now. If you win, you pay the final bid when the auction ends.</p>`
                     : ""
             }
         </div>`;
@@ -675,7 +684,7 @@ async function renderListing(id) {
     const bidsPanel =
         l.type === "auction" && l.bids.length
             ? `<div class="panel"><h3>Bid history</h3><table class="simple"><tr><th>Bidder</th><th>Bid</th><th>When</th></tr>${l.bids
-                  .map((b) => `<tr><td>${esc(b.bidder.displayName)}</td><td><b>${fmt(b.amount)}</b></td><td class="muted">${ago(b.createdAt)}</td></tr>`)
+                  .map((b) => `<tr><td>${esc(b.bidder.displayName)}</td><td><b>${fmt(b.amount)}</b>${b.auto ? ` <span class="muted" title="Bid automatically from their max bid">(automatic)</span>` : ""}</td><td class="muted">${ago(b.createdAt)}</td></tr>`)
                   .join("")}</table></div>`
             : "";
 
@@ -968,18 +977,24 @@ async function payFlow(l) {
     if (result) renderListing(l.id);
 }
 
+/** Set (or raise) your max bid on an auction. Fbay bids for you up to it. */
 async function bidFlow(l, amount) {
     if (!requireLogin()) return;
-    if (!Number.isInteger(amount) || amount < l.nextMinBid) return errorDialog(`Your bid must be at least ${pogs(l.nextMinBid)}.`, "Check your bid");
+    const winning = l.highBidder?.id === state.user.id;
+    const min = winning && l.myMaxBid ? l.myMaxBid + 1 : l.nextMinBid;
+    if (!Number.isInteger(amount) || amount < min) return errorDialog(`Your max bid must be at least ${pogs(min)}.`, "Check your bid");
     const result = await secureAction({
-        confirmTitle: "Place this bid?",
-        confirmBody: `<p>Bid <b>${pogs(amount)}</b> on <b>${esc(l.title)}</b>?</p>
-            <p class="muted">Nothing is charged now. If you win, you'll have ${state.config.paymentHours} hours to pay ${pogs(amount)}. Your PIN confirms you mean it.</p>`,
+        confirmTitle: winning ? "Raise your max bid?" : "Place this bid?",
+        confirmBody: `<p>Your max bid on <b>${esc(l.title)}</b>: <b>${pogs(amount)}</b>.</p>
+            <p class="muted">Fbay bids for you, only as much as it takes to keep you on top, up to ${pogs(amount)}. Nobody else sees your max. Nothing is charged now; if you win, you'll have ${state.config.paymentHours} hours to pay the final bid. Your PIN confirms you mean it.</p>`,
         pinText: "Confirm your bid with your PIN.",
         waitTitle: "Placing your bid...",
         run: (pin) => api("POST", `/listings/${l.id}/bid`, { amount, pin }),
-        doneTitle: "You're the high bidder!",
-        doneText: `Your bid of <b>${pogs(amount)}</b> is in. We'll let you know if you're outbid.`,
+        doneTitle: (r) => (r.highBidder?.id === state.user.id ? "You're the high bidder!" : "You were outbid right away"),
+        doneText: (r) =>
+            r.highBidder?.id === state.user.id
+                ? `The bid is <b>${pogs(r.currentBid)}</b>, and your max is <b>${pogs(r.myMaxBid ?? amount)}</b>. We'll bid for you up to that, and let you know if you're outbid.`
+                : `Another bidder's max is higher than ${pogs(amount)}, so the bid is now <b>${pogs(r.currentBid)}</b>. You can raise your max to try again.`,
         doneSound: "reverb",
     });
     if (result) renderListing(l.id);

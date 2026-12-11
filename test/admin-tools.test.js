@@ -115,9 +115,9 @@ test("ban: listings removed, offers withdrawn, bids dropped; admins can't be ban
     assert.equal(qty(formbar, 3, 5), 6, "their listed items came back");
     assert.equal(qty(formbar, 3, 7), 2, "their offered items came back");
     const a = market.detail(auction.id);
-    assert.equal(a.currentBid, 20);
+    assert.equal(a.currentBid, 10, "back to the starting price: only one bidder is left");
     assert.equal(a.highBidder.id, 4);
-    assert.equal(a.bidCount, 1);
+    assert.equal(a.bidCount, 2, "their opening bid and their max bidding back");
     assert.equal(admin.banOf(3).reason, "Scamming");
 
     await assert.rejects(admin.ban(users[6], 5), /can't be banned/);

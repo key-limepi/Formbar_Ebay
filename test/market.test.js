@@ -126,9 +126,10 @@ test("auction: bids cost nothing until the winner pays", async () => {
     await flush(market);
     assert.equal(market.detail(listing.id).status, "sold");
     assert.equal(qty(formbar, 6, 2), 2, "winner already had one golden pog");
-    assert.equal(pogs(formbar, 6), 1000);
-    assert.equal(pogs(formbar, 3), 900 + afterFormbarTax(180));
-    assert.equal(poolPogs(formbar, TAX_POOL), afterFormbarTax(20));
+    // Their max was 200, but they only pay one increment over the runner-up's max of 100.
+    assert.equal(pogs(formbar, 6), 1090);
+    assert.equal(pogs(formbar, 3), 900 + afterFormbarTax(99));
+    assert.equal(poolPogs(formbar, TAX_POOL), afterFormbarTax(11));
 });
 
 test("unpaid auction: seller can cancel after the deadline and gets the item back", async () => {
@@ -312,4 +313,50 @@ test("cart: if paying one seller fails, the rest still goes through and the fail
     assert.equal(poolPogs(formbar, TAX_POOL), afterFormbarTax(10), "tax only on what was bought");
     assert.equal(market.detail(b.id).status, "active");
     assert.deepEqual(result.cart.items.map((i) => i.id), [b.id]);
+});
+
+test("max bids: Fbay bids for you, only as much as it takes, up to your max", async () => {
+    const { market, users } = await setup();
+    const a = await market.createListing(users[3], { type: "auction", itemId: 2, quantity: 1, startPrice: 50, minIncrement: 5, durationMinutes: 30, pin: "1234" });
+    const bid = (u, max) => market.placeBid(users[u], a.id, max, "1234");
+
+    let l = await bid(4, 300);
+    assert.equal(l.currentBid, 50, "one bidder: the starting price");
+    assert.equal(l.highBidder.id, 4);
+    assert.equal(l.myMaxBid, 300, "you see your own max");
+    assert.equal(market.detail(a.id, 6).myMaxBid, null, "nobody else does");
+
+    l = await bid(6, 120);
+    assert.equal(l.currentBid, 125, "the leader's max bids back, one step above the new max");
+    assert.equal(l.highBidder.id, 4, "still winning");
+    assert.deepEqual(l.bids.slice(0, 2).map((b) => [b.bidder.id, b.amount, b.auto]), [[4, 125, true], [6, 120, false]]);
+
+    await assert.rejects(bid(6, 125), /at least 130/);
+    l = await bid(6, 302);
+    assert.equal(l.highBidder.id, 6, "a higher max takes the lead...");
+    assert.equal(l.currentBid, 302, "...at the old max plus one step, capped at the new max");
+    assert.ok(market.db.prepare("SELECT 1 FROM notifications WHERE user_id = 4 AND type = 'outbid'").get(), "the old leader is told");
+
+    await assert.rejects(bid(6, 302), /already winning/);
+    l = await bid(6, 500);
+    assert.equal(l.currentBid, 302, "raising your own max doesn't raise the price");
+    assert.equal(l.myMaxBid, 500);
+
+    l = await bid(4, 500);
+    assert.equal(l.highBidder.id, 6, "a tie goes to whoever set that max first");
+    assert.equal(l.currentBid, 500);
+
+    market.db.prepare("UPDATE listings SET ends_at = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), a.id);
+    await market.closeExpiredAuctions();
+    const done = market.detail(a.id);
+    assert.equal(done.winner.id, 6);
+    assert.equal(done.finalPrice, 500);
+});
+
+test("max bids: you need enough digipogs to cover your whole max", async () => {
+    const { market, users } = await setup();
+    const a = await market.createListing(users[3], { type: "auction", itemId: 2, quantity: 1, startPrice: 10, durationMinutes: 30, pin: "1234" });
+    await assert.rejects(market.placeBid(users[5], a.id, 700, "1234"), /only have 600/);
+    const l = await market.placeBid(users[5], a.id, 600, "1234");
+    assert.equal(l.currentBid, 10);
 });

@@ -37,7 +37,7 @@ test("listings are saved as JSON and restored into an empty database", async () 
     const back = new Market({ db: fresh, formbar, taxPercent: 10, taxPoolId: 77 });
     const restored = back.detail(listing.id);
     assert.equal(restored.title, listing.title);
-    assert.equal(restored.currentBid, 15);
+    assert.equal(restored.currentBid, 10, "one bidder pays the starting price (their max was 15)");
     assert.equal(restored.bids.length, 1);
 
     // A database that already has listings is never overwritten.
