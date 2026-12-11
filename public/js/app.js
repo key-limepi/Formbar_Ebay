@@ -119,6 +119,8 @@ function renderNav() {
         const badge = n.href === "#/my" && state.toPay ? ` <span class="nav-badge" title="${state.toPay} waiting for you to pay">${state.toPay}</span>` : "";
         return `<a class="navlink${n.match.includes(section) ? " active" : ""}" href="${n.href}"${n.match.includes(section) ? ' aria-current="page"' : ""}>${esc(n.label)}${badge}</a>`;
     });
+    // A hidden spot in the gap between Home and Shop, for people hunting for the code.
+    if (codeHuntOpen() && NAV[0].href === "#/" && NAV[1].href === "#/shop") links.splice(1, 0, `<span class="between" aria-hidden="true"></span>`);
     if (!state.user && section !== "login") links.push(`<a class="navlink signin" href="#/login">Sign In</a>`);
     $("#mainnav").innerHTML = links.join("");
 }
@@ -581,7 +583,18 @@ async function renderListing(id) {
                   : l.status === "unpaid"
                     ? `${esc(l.winner?.displayName || "The winner")} didn't pay in time, so the sale was canceled.`
                     : "This auction ended with no bids.";
-        pricePanel = `<div class="panel"><h3>This listing has ended</h3><p style="font-size:18px">${outcome}</p></div>`;
+        // The buyer can ask the admins for a refund, and sees how that went.
+        const rr = l.refundRequest;
+        const refundPart = rr
+            ? rr.status === "pending"
+                ? `<p class="muted">You asked for a refund. An Fbay admin will look at it.</p>`
+                : rr.status === "declined"
+                  ? `<p class="muted">An Fbay admin declined your refund request.${rr.response ? ` Reason: ${esc(rr.response)}` : ""}</p>`
+                  : ""
+            : l.canRequestRefund
+              ? `<button class="btn" id="refund-request-btn">Refund Request</button>`
+              : "";
+        pricePanel = `<div class="panel"><h3>This listing has ended</h3><p style="font-size:18px">${outcome}</p>${refundPart}</div>`;
     } else if (l.type === "sale") {
         pricePanel = `<div class="panel">
             ${l.discountPercent ? `<p class="muted" style="margin:0"><s>Regular price: ${fmt(l.originalPrice)}</s> · ${l.discountPercent}% off</p>` : ""}
@@ -739,6 +752,7 @@ async function renderListing(id) {
     $("#pay-btn") && ($("#pay-btn").onclick = () => payFlow(l));
     $("#admin-remove-btn") && ($("#admin-remove-btn").onclick = () => adminRemoveFlow(l, () => renderListing(id)));
     $("#admin-refund-btn") && ($("#admin-refund-btn").onclick = () => adminRefundFlow(l, () => renderListing(id)));
+    $("#refund-request-btn") && ($("#refund-request-btn").onclick = () => refundRequestFlow(l, () => renderListing(id)));
     $("#unpaid-btn") &&
         ($("#unpaid-btn").onclick = async () => {
             if (!(await confirm("Cancel this sale?", `<p>${esc(l.winner.displayName)} didn't pay. ${esc(l.title)} will go back to your inventory and they get an unpaid mark.</p>`, "Cancel Sale", "Keep Waiting"))) return;
@@ -1221,7 +1235,7 @@ async function renderSell() {
 async function renderMy(tab = "selling") {
     if (!requireLogin()) return;
     const data = await api("GET", "/my");
-    const tabs = { selling: "Selling", buying: `Buying${data.toPay.length ? ` (${data.toPay.length} to pay)` : ""}`, offers: `Offers${data.offersReceived.length ? ` (${data.offersReceived.length})` : ""}`, watching: "Watching", deliveries: "Deliveries", feedback: "Feedback" };
+    const tabs = { selling: "Selling", buying: `Buying${data.toPay.length ? ` (${data.toPay.length} to pay)` : ""}`, ads: "Ads", offers: `Offers${data.offersReceived.length ? ` (${data.offersReceived.length})` : ""}`, watching: "Watching", deliveries: "Deliveries", feedback: "Feedback" };
     chrome({ title: "My Fbay", back: null });
     const cards = (list, empty) => (list.length ? `<div class="listing-list">${list.map(listingCard).join("")}</div>` : `<div class="empty">${empty}</div>`);
     let body = "";
@@ -1253,6 +1267,25 @@ async function renderMy(tab = "selling") {
                 )
                 .join("")}</table>`
             : `<div class="empty">No deliveries yet.</div>`;
+    } else if (tab === "ads") {
+        const { ads } = await api("GET", "/ads/mine");
+        body = `<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+                <p class="muted" style="margin:0">Advertise on Fbay: a banner across the top, or an ad down the side. ${fmt(state.config.ads.pogsPerImpression)} digipogs per impression: half when you send it in, half once it's approved.</p>
+                <button class="btn primary" id="make-ad">Make an Ad</button>
+            </div>
+            ${
+                ads.length
+                    ? ads
+                          .map((a) =>
+                              adRow(
+                                  a,
+                                  `${a.status === "approved" ? `<button class="btn primary small" data-pay-ad="${a.id}">Pay ${fmt(a.due)} &amp; Start</button>` : ""}${["pending", "approved"].includes(a.status) ? `<button class="btn small danger" data-cancel-ad="${a.id}">Cancel</button>` : ""}`
+                              )
+                          )
+                          .join("")
+                    : `<div class="empty">You haven't made any ads yet.</div>`
+            }`;
+        state.myAds = ads;
     } else if (tab === "feedback") {
         const p = data.profile;
         body = `<div class="panel"><div class="row">${avatar(p.displayName, { url: p.avatar })}<div><h2 style="margin:0">${esc(p.displayName)} ${feedbackBadge(p.summary)}</h2>
@@ -1264,6 +1297,21 @@ async function renderMy(tab = "selling") {
         .map(([k, v]) => `<button class="tab${k === tab ? " active" : ""}" data-tab="${k}">${v}</button>`)
         .join("")}</div></div>${body}`;
     view.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => (location.hash = `#/my/${b.dataset.tab}`)));
+    $("#make-ad") && ($("#make-ad").onclick = () => makeAdFlow(() => renderMy("ads")));
+    const myAd = (id) => state.myAds.find((a) => a.id === Number(id));
+    view.querySelectorAll("[data-pay-ad]").forEach((b) => (b.onclick = () => payForAdFlow(myAd(b.dataset.payAd), () => renderMy("ads"))));
+    view.querySelectorAll("[data-cancel-ad]").forEach(
+        (b) =>
+            (b.onclick = async () => {
+                if (!(await confirm("Cancel this ad?", "<p>It won't be shown. The half you already paid isn't refunded.</p>", "Cancel Ad", "Keep It"))) return;
+                try {
+                    await api("POST", `/ads/${b.dataset.cancelAd}/cancel`);
+                    renderMy("ads");
+                } catch (err) {
+                    errorDialog(err.message);
+                }
+            })
+    );
     view.querySelectorAll("[data-retry]").forEach(
         (b) =>
             (b.onclick = async () => {
@@ -1376,7 +1424,71 @@ async function renderSettings() {
                 </div>`
                 : ""
         }
+        ${
+            // Only there for people who heard the runner out (see runAcross), until they use up
+            // their tries or someone finds the code.
+            codeHuntOpen()
+                ? `<div class="panel code-panel"><h3 id="code-garble" aria-hidden="true"></h3>
+                    <div class="setting-row">
+                        <div><b id="find-me" aria-label="FIND ME">FIND ME</b><div class="muted" id="secret-out" aria-live="polite"></div><div class="muted code-xs" id="code-xs" aria-label="Wrong tries">${"X".repeat(codeTries())}</div></div>
+                        <form id="secret-code" class="row" autocomplete="off">
+                            <input class="field" name="code" maxlength="64" spellcheck="false" aria-label="Code">
+                            <button class="btn" type="submit">Enter</button>
+                        </form>
+                    </div>
+                </div>`
+                : ""
+        }
     </div>`;
+    // The code box's heading is nonsense that keeps shuffling, and its label is "FIND ME" with
+    // letters that keep flickering into nonsense.
+    const garble = $("#code-garble");
+    const findMe = $("#find-me");
+    if (garble) {
+        const glyphs = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@?!*+=~<>/\\|^_░▒▓█▀▄■□◊ØæÞßðψξλΩ";
+        const randomGlyph = () => glyphs[Math.floor(Math.random() * glyphs.length)];
+        const shuffle = () => {
+            if (!garble.isConnected) return clearInterval(timer);
+            garble.textContent = Array.from({ length: 5 + Math.floor(Math.random() * 6) }, randomGlyph).join("");
+            if (findMe) findMe.textContent = [..."FIND ME"].map((c) => (c !== " " && Math.random() < 0.35 ? randomGlyph() : c)).join("");
+        };
+        const timer = setInterval(shuffle, 90);
+        shuffle();
+    }
+    $("#secret-code") &&
+        ($("#secret-code").onsubmit = async (e) => {
+            e.preventDefault();
+            const input = e.target.elements.code;
+            const code = input.value.trim();
+            if (!code || codeTries() >= MAX_CODE_TRIES) return;
+            const out = $("#secret-out");
+            try {
+                const { ok, done, message } = await api("POST", "/secret-code", { code });
+                input.value = "";
+                // Someone already found it: the hunt is over, and this costs no try.
+                if (done) {
+                    out.textContent = message;
+                    return;
+                }
+                // The right code: everything goes black again.
+                if (ok) return eluxReturns();
+                // A wrong code costs a try: one more red X, and Elux gets worse. The last one
+                // takes the box away.
+                const tries = Math.min(codeTries() + 1, MAX_CODE_TRIES);
+                out.textContent = WRONG_CODE_LINES[tries - 1];
+                localStorage.setItem(CODE_TRIES_KEY, String(tries));
+                $("#code-xs").textContent = "X".repeat(tries);
+                if (tries >= MAX_CODE_TRIES) {
+                    e.target.querySelectorAll("input, button").forEach((el) => (el.disabled = true));
+                    setTimeout(() => {
+                        document.querySelector(".code-panel")?.remove();
+                        renderNav(); // the hidden spot goes too
+                    }, 2500);
+                }
+            } catch (err) {
+                out.textContent = err.message;
+            }
+        });
     const saveAvatar = async (design) => {
         try {
             const { avatar: url } = await api("POST", "/me/avatar", { design });
@@ -1647,10 +1759,10 @@ async function signOut() {
 
 /* Admin tools: listings, users, refunds (adminFormbarIds in config.js) */
 
-const ANNOUNCE_BUTTON = `<button class="btn primary" id="admin-announce-btn">${icon("speaker", { size: 20 })} Send Announcement</button>`;
+const ANNOUNCE_BUTTON = `<button class="btn" id="admin-run-btn">Do the Thing</button><button class="btn primary" id="admin-announce-btn">${icon("speaker", { size: 20 })} Send Announcement</button>`;
 
 const ADMIN_STATUSES = { "": "Any status", active: "Active", awaiting_payment: "Awaiting payment", sold: "Sold", traded: "Traded", refunded: "Refunded", removed: "Removed", canceled: "Canceled", ended: "Ended", unpaid: "Unpaid" };
-const ADMIN_ACTION_LABELS = { pool_deposit: "Added to pool", remove_listing: "Removed listing", refund: "Refunded", ban: "Banned", unban: "Unbanned", announce: "Announcement" };
+const ADMIN_ACTION_LABELS = { pool_deposit: "Added to pool", remove_listing: "Removed listing", refund: "Refunded", ban: "Banned", unban: "Unbanned", announce: "Announcement", run: "Did the Thing", decline_refund: "Declined refund", restart_hunt: "Restarted code hunt", approve_ad: "Approved ad", decline_ad: "Declined ad", stop_ad: "Stopped ad" };
 
 /**
  * Digipogs to send so the recipient gets `amount` after Formbar's 10% transfer tax (same as the server).
@@ -1717,6 +1829,47 @@ async function adminRemoveFlow(l, after) {
     }
 }
 
+/** Buyers: ask the Fbay admins for their digipogs back. */
+async function refundRequestFlow(l, after) {
+    const values = await formDialog({
+        title: "Refund Request",
+        body: `<p style="margin-top:0">You paid <b>${pogs(l.finalPrice)}</b> for <b>${esc(l.title)}</b>. Tell the Fbay admins why you want your digipogs back. You can only ask once for each purchase.</p>
+            <label>Why do you want a refund?<textarea class="field" name="reason" maxlength="500" rows="5" placeholder="e.g. The item never arrived in my inventory."></textarea></label>
+            <p class="muted" id="refund-reason-count" style="margin-bottom:0">0 / 500</p>`,
+        ok: "Send Request",
+        onChange: (v, root) => (root.querySelector("#refund-reason-count").textContent = `${(v.reason || "").length} / 500`),
+    });
+    if (!values) return;
+    const reason = String(values.reason || "").trim();
+    if (!reason) return errorDialog("Tell the admins why you want a refund.");
+    try {
+        await api("POST", `/listings/${l.id}/refund-request`, { reason });
+        toast("Refund request sent", "An Fbay admin will look at it. You'll get a notification when they do.", { sound: false });
+        after?.();
+    } catch (err) {
+        errorDialog(err.message);
+    }
+}
+
+/** Admins: say no to a refund request, with an optional reason for the buyer. */
+async function adminDeclineRefundFlow(r, after) {
+    const values = await formDialog({
+        title: "Decline this refund request?",
+        body: `<p style="margin-top:0">${esc(r.listing.winner.displayName)} won't get a refund for <b>${esc(r.listing.title)}</b>, and can't ask again.</p>
+            <label>Reason (shown to the buyer)<input class="field" name="response" maxlength="200" placeholder="Optional"></label>`,
+        ok: "Decline",
+        danger: true,
+    });
+    if (!values) return;
+    try {
+        await api("POST", `/admin/refund-requests/${r.id}/decline`, { response: values.response });
+        toast("Refund request declined", `${r.listing.winner.displayName} has been told.`, { sound: false });
+        after?.();
+    } catch (err) {
+        errorDialog(err.message);
+    }
+}
+
 /** Refund the buyer of a sale, from the admin's own account or the tax pool. */
 async function adminRefundFlow(l, after) {
     const poolId = state.config.taxPoolId;
@@ -1753,6 +1906,40 @@ async function adminRefundFlow(l, after) {
         doneSound: "reverb",
     });
     if (result) after?.();
+}
+
+/**
+ * The admin panel's (Backup & Restore tab) panel for the hidden code hunt: who found it, and a
+ * way to start it over.
+ * @param {{round: string, found: {at: string, by: number|null, byName?: string}|null}} hunt
+ */
+function codeHuntPanel(hunt) {
+    if (!hunt) return "";
+    const status = hunt.found
+        ? `Found ${ago(hunt.found.at)}${hunt.found.byName ? ` by <b>${esc(hunt.found.byName)}</b>` : ""}. The hunt is over until it's restarted.`
+        : "Not found yet. The hunt is on.";
+    return `<div class="panel code-hunt-admin"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+        <div><h3 style="margin:0 0 4px">Code hunt</h3><div class="muted">${status} Round ${esc(hunt.round)}.</div></div>
+        <button class="btn" id="code-hunt-restart">Restart the Hunt</button>
+    </div></div>`;
+}
+
+/** Admins: start the code hunt over for everyone. */
+async function restartCodeHuntFlow() {
+    const sure = await confirm(
+        "Restart the code hunt?",
+        "<p>Everyone gets their five tries back and the code can be found again. People have to catch the runner again (Do the Thing) to see the code box.</p>",
+        "Restart",
+        "Cancel"
+    );
+    if (!sure) return;
+    try {
+        await api("POST", "/admin/code-hunt/restart");
+        toast("Code hunt restarted", "It can be found again.", { sound: false });
+        render();
+    } catch (err) {
+        errorDialog(err.message);
+    }
 }
 
 /** Ban a user by ID. */
@@ -1854,6 +2041,77 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
         view.querySelectorAll("[data-remove]").forEach((b) => (b.onclick = () => adminRemoveFlow(find(b.dataset.remove), reload)));
         view.querySelectorAll("[data-refund]").forEach((b) => (b.onclick = () => adminRefundFlow(find(b.dataset.refund), reload)));
         bindAdminShell();
+    } else if (tab === "refunds") {
+        const status = params.get("status") === "all" ? "all" : "pending";
+        const data = await api("GET", `/admin/refund-requests?${new URLSearchParams({ status })}`);
+        body = `<form class="filters" id="admin-search">
+                <select class="field" name="status"><option value="pending"${status === "pending" ? " selected" : ""}>Waiting for an answer (${data.pending})</option><option value="all"${status === "all" ? " selected" : ""}>All requests</option></select>
+            </form>
+            ${
+                data.requests.length
+                    ? `<table class="simple admin-table"><tr><th>Listing</th><th>Buyer</th><th>Paid</th><th>Why they want a refund</th><th>Status</th><th></th></tr>${data.requests
+                          .map(
+                              (r) => `<tr><td><a href="#/listing/${r.listing.id}"><b>${esc(r.listing.title)}</b></a><div class="muted" style="font-size:13px">Asked ${ago(r.createdAt)} · from ${esc(r.listing.seller.displayName)}</div></td>
+                            <td>${esc(r.listing.winner.displayName)}</td><td>${pogs(r.listing.finalPrice)}</td>
+                            <td style="white-space:pre-wrap;max-width:360px">${esc(r.reason)}</td>
+                            <td><span class="status-pill ${r.status === "approved" ? "refunded" : r.status}">${REFUND_REQUEST_STATUSES[r.status]}</span>${r.resolvedBy ? `<div class="muted" style="font-size:12px">by ${esc(r.resolvedBy.displayName)}${r.response ? `: ${esc(r.response)}` : ""}</div>` : ""}</td>
+                            <td class="actions-cell">${r.status === "pending" ? `${r.listing.canRefund ? `<button class="btn small primary" data-refund-req="${r.id}">Refund</button>` : ""}<button class="btn small danger" data-decline-req="${r.id}">Decline</button>` : ""}</td></tr>`
+                          )
+                          .join("")}</table>`
+                    : `<div class="empty">${status === "pending" ? "No refund requests are waiting." : "Nobody has asked for a refund yet."}</div>`
+            }`;
+        view.innerHTML = adminShell(tabs, tab, body);
+        $("#admin-search [name=status]").onchange = (e) => (location.hash = `#/admin/refunds?${new URLSearchParams({ status: e.target.value })}`);
+        const find = (id) => data.requests.find((r) => r.id === Number(id));
+        view.querySelectorAll("[data-refund-req]").forEach((b) => (b.onclick = () => adminRefundFlow(find(b.dataset.refundReq).listing, reload)));
+        view.querySelectorAll("[data-decline-req]").forEach((b) => (b.onclick = () => adminDeclineRefundFlow(find(b.dataset.declineReq), reload)));
+        bindAdminShell();
+    } else if (tab === "ads") {
+        const status = ADMIN_AD_FILTERS[params.get("status")] ? params.get("status") : "pending";
+        const data = await api("GET", `/admin/ads?${new URLSearchParams({ status })}`);
+        body = `<form class="filters" id="admin-search">
+                <select class="field" name="status">${Object.entries(ADMIN_AD_FILTERS)
+                    .map(([k, v]) => `<option value="${k}"${k === status ? " selected" : ""}>${v}${k === "pending" ? ` (${data.pending})` : ""}</option>`)
+                    .join("")}</select>
+            </form>
+            ${
+                data.ads.length
+                    ? data.ads
+                          .map((a) =>
+                              adRow(
+                                  a,
+                                  `<span class="muted">By ${esc(a.owner.displayName)} · ${ago(a.createdAt)}</span>
+                                  ${a.status === "pending" ? `<button class="btn small primary" data-approve-ad="${a.id}">Approve</button>` : ""}
+                                  ${["pending", "approved"].includes(a.status) ? `<button class="btn small danger" data-decline-ad="${a.id}">Decline</button>` : ""}
+                                  ${a.status === "live" ? `<button class="btn small danger" data-stop-ad="${a.id}">Stop</button>` : ""}`
+                              )
+                          )
+                          .join("")
+                    : `<div class="empty">${status === "pending" ? "No ads are waiting for approval." : "No ads here."}</div>`
+            }`;
+        view.innerHTML = adminShell(tabs, tab, body);
+        $("#admin-search [name=status]").onchange = (e) => (location.hash = `#/admin/ads?${new URLSearchParams({ status: e.target.value })}`);
+        const adAction = async (path, values, done) => {
+            try {
+                await api("POST", path, values);
+                toast(done, "", { sound: false });
+                reload();
+            } catch (err) {
+                errorDialog(err.message);
+            }
+        };
+        view.querySelectorAll("[data-approve-ad]").forEach((b) => (b.onclick = () => adAction(`/admin/ads/${b.dataset.approveAd}/approve`, {}, "Ad approved. Its owner can pay to start it.")));
+        const withReason = (attr, path, title, ok, done) =>
+            view.querySelectorAll(`[${attr}]`).forEach(
+                (b) =>
+                    (b.onclick = async () => {
+                        const values = await formDialog({ title, body: `<label>Reason (shown to the owner)<input class="field" name="reason" maxlength="200" placeholder="Optional"></label>`, ok, danger: true });
+                        if (values) adAction(`/admin/ads/${b.getAttribute(attr)}/${path}`, { reason: values.reason }, done);
+                    })
+            );
+        withReason("data-decline-ad", "decline", "Decline this ad?", "Decline", "Ad declined. The half its owner paid isn't refunded automatically.");
+        withReason("data-stop-ad", "stop", "Stop this ad?", "Stop Ad", "Ad stopped. Fbay doesn't refund it automatically.");
+        bindAdminShell();
     } else if (tab === "users") {
         const search = params.get("search") || "";
         const data = await api("GET", `/admin/users?${new URLSearchParams({ search })}`);
@@ -1882,6 +2140,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
         };
         bindAdminShell();
     } else if (tab === "data") {
+        const hunt = await api("GET", "/admin/code-hunt").catch(() => null);
         view.innerHTML = adminShell(tabs, tab, `<div class="admin-page">
             <div class="panel"><h3>Download a backup</h3>
                 <p>Save everything on this server (listings, bids, offers, deliveries, feedback, bans and more) as one Fbay data file. Fbay also saves this automatically every minute next to its database.</p>
@@ -1893,8 +2152,10 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                 <label class="btn" id="import-pick">${icon("inbox", { size: 20 })} Choose a Data File...<input type="file" id="import-file" accept=".json,application/json" hidden></label>
                 <div id="import-result"></div>
             </div>
+            ${codeHuntPanel(hunt)}
         </div>`);
         bindAdminShell();
+        $("#code-hunt-restart") && ($("#code-hunt-restart").onclick = () => restartCodeHuntFlow());
         $("#import-file").onchange = async (e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
@@ -1934,7 +2195,9 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
     }
 }
 
-const ADMIN_TABS = { overview: "Overview", listings: "Listings", users: "Users", data: "Backup & Restore" };
+const ADMIN_TABS = { overview: "Overview", listings: "Listings", refunds: "Refund Requests", ads: "Ads", users: "Users", data: "Backup & Restore" };
+const ADMIN_AD_FILTERS = { pending: "Waiting for approval", approved: "Approved, not paid", live: "Running", all: "All ads" };
+const REFUND_REQUEST_STATUSES = { pending: "Waiting", approved: "Refunded", declined: "Declined" };
 
 function adminShell(tabs, tab, body) {
     return `<div class="filters"><div class="tabs">${Object.entries(tabs)
@@ -1978,6 +2241,160 @@ async function render() {
         view.innerHTML = `<div class="empty"><span class="ico">${icon("warning", { size: 44 })}</span>${esc(err.message)}</div>`;
         sfx.play("error");
     }
+    // New ads with each new page (not when the same page refreshes itself with live updates).
+    if (location.hash !== lastAdsHash) {
+        lastAdsHash = location.hash;
+        loadAds(parts[0] || "");
+    }
+}
+
+/* Ads */
+
+let lastAdsHash = null;
+// The side ads only show when the window is wide enough to have room beside the page.
+const sideAdsRoom = window.matchMedia("(min-width: 1480px)");
+
+/**
+ * Fill the ad spaces for this page: the banner, and the side ads when there's room. Each ad
+ * shown counts as one of its impressions, so only spaces that are really on screen ask for one.
+ * Ads are left out of the sign-in page and the admin panel.
+ * @param {string} page
+ */
+async function loadAds(page) {
+    const banner = $("#ad-banner");
+    const rail = $("#ad-rail");
+    const noAds = ["login", "admin"].includes(page);
+    const slots = noAds ? [] : ["banner", ...(sideAdsRoom.matches ? ["top", "bottom"] : [])];
+    let served = [];
+    if (slots.length) served = (await api("GET", `/ads/serve?slots=${slots.join(",")}`).catch(() => ({ ads: [] }))).ads;
+    const adHtml = (a) =>
+        `<a class="ad" href="/api/ads/${a.id}/click" target="_blank" rel="noopener noreferrer sponsored" title="${esc(a.title)}"><img src="${esc(a.image)}" alt="${esc(a.title)}"><span class="ad-tag">Ad</span></a>`;
+    const fill = (el, slot) => {
+        const a = served.find((x) => x.slot === slot);
+        el.innerHTML = a ? adHtml(a) : "";
+        return Boolean(a);
+    };
+    banner.classList.toggle("hidden", !fill(banner, "banner"));
+    const top = fill($("#ad-top"), "top");
+    const bottom = fill($("#ad-bottom"), "bottom");
+    rail.classList.toggle("hidden", !(top || bottom));
+}
+
+/**
+ * Crop and shrink a picture to an ad space's shape (at twice its size, for sharp screens).
+ * @param {File} file
+ * @param {{width: number, height: number}} size
+ * @returns {Promise<string>} A JPEG data URL.
+ */
+async function adPicture(file, size) {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width * 2;
+    canvas.height = size.height * 2;
+    const scale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
+    const w = bitmap.width * scale;
+    const h = bitmap.height * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+    return canvas.toDataURL("image/jpeg", 0.88);
+}
+
+const AD_STATUS_TEXT = { pending: "Waiting for approval", approved: "Approved: pay to start", live: "Running", finished: "Finished", declined: "Declined", stopped: "Stopped by an admin", canceled: "Canceled" };
+const AD_STATUS_PILL = { pending: "pending", approved: "accepted", live: "active", finished: "done", declined: "declined", stopped: "removed", canceled: "canceled" };
+
+/** One ad in a list, with a preview of its picture. */
+function adRow(a, actions = "") {
+    const slot = state.config.ads.slots[a.slot];
+    return `<div class="panel ad-row">
+        <div class="ad-preview ${a.slot === "banner" ? "wide" : "tall"}"><img src="${esc(a.image)}" alt=""></div>
+        <div class="ad-info">
+            <h3>${esc(a.title)} <span class="status-pill ${AD_STATUS_PILL[a.status] || ""}">${AD_STATUS_TEXT[a.status] || esc(a.status)}</span></h3>
+            <div class="muted">${esc(slot?.label || a.slot)} · <a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.url)}</a></div>
+            <div>${fmt(a.impressions - a.impressionsLeft)} of ${fmt(a.impressions)} impressions shown · ${fmt(a.clicks)} click${a.clicks === 1 ? "" : "s"} · ${a.due ? `${pogs(a.paid)} of ${pogs(a.price)} paid` : `${pogs(a.price)} paid`}</div>
+            ${a.note ? `<div class="muted">Admin note: ${esc(a.note)}</div>` : ""}
+            ${actions ? `<div class="row" style="margin-top:8px">${actions}</div>` : ""}
+        </div>
+    </div>`;
+}
+
+/** Make an ad: where it goes, a picture, a title, a yorktechapps.com link and how many impressions. */
+async function makeAdFlow(after) {
+    const { slots, pogsPerImpression, maxImpressions } = state.config.ads;
+    let picture = null; // {file, slot, url, promise}
+    const upload = (file, slot, root) => {
+        const preview = root.querySelector("#ad-picture-preview");
+        preview.innerHTML = `<span class="muted">Getting your picture ready...</span>`;
+        const job = { file, slot, url: null };
+        job.promise = adPicture(file, slots[slot])
+            .then((image) => api("POST", "/ads/picture", { image }))
+            .then(({ url }) => {
+                job.url = url;
+                if (picture === job) preview.innerHTML = `<div class="ad-preview ${slot === "banner" ? "wide" : "tall"}"><img src="${esc(url)}" alt=""></div>`;
+            })
+            .catch((err) => {
+                if (picture === job) preview.innerHTML = `<span style="color:var(--bad)">${esc(err.message)}</span>`;
+            });
+        picture = job;
+    };
+    const values = await formDialog({
+        title: "Make an Ad",
+        body: `<p class="muted" style="margin-top:0">Each time your ad is shown costs ${fmt(pogsPerImpression)} digipogs. You pay half when you send it in, and an admin checks it. Once it's approved, you pay the other half and it starts showing.</p>
+            <div><b>Where it goes</b></div>
+            ${Object.entries(slots)
+                .map(([k, s], i) => `<label class="choice"><input type="radio" name="slot" value="${k}" ${i === 0 ? "checked" : ""}> ${esc(s.label)} <span class="muted">(${esc(s.where)}, ${s.width}×${s.height})</span></label>`)
+                .join("")}
+            <label>Picture<input class="field" type="file" name="picture" accept="image/png,image/jpeg,image/webp"></label>
+            <div id="ad-picture-preview" class="muted">It's cropped to fit the space you picked.</div>
+            <label>Title (shown if the picture can't be)<input class="field" name="title" maxlength="60" placeholder="e.g. Play my new game!"></label>
+            <label>Link (must be on yorktechapps.com)<input class="field" name="url" placeholder="https://yourgame.yorktechapps.com"></label>
+            <label>Impressions (how many times it's shown)<input class="field" name="impressions" type="number" min="1" max="${maxImpressions}" step="1" value="100"></label>
+            <p id="ad-cost"></p>`,
+        ok: "Continue",
+        onChange: (v, root) => {
+            const n = Number(v.impressions);
+            root.querySelector("#ad-cost").innerHTML =
+                Number.isInteger(n) && n >= 1 && n <= maxImpressions
+                    ? `Costs <b>${pogs(n * pogsPerImpression)}</b>: <b>${pogs((n * pogsPerImpression) / 2)}</b> now, and the same again once it's approved.`
+                    : `Pick 1 to ${fmt(maxImpressions)} impressions.`;
+            const file = root.querySelector("[name=picture]").files?.[0];
+            if (file && (!picture || picture.file !== file || picture.slot !== v.slot)) upload(file, v.slot, root);
+        },
+    });
+    if (!values) return;
+    if (!picture) return errorDialog("Add a picture for your ad.");
+    await picture.promise;
+    if (!picture.url) return errorDialog("Your picture couldn't be uploaded. Try another one.");
+    const impressions = Number(values.impressions);
+    if (!Number.isInteger(impressions) || impressions < 1 || impressions > maxImpressions) return errorDialog(`Pick 1 to ${fmt(maxImpressions)} impressions.`);
+    const half = (impressions * pogsPerImpression) / 2;
+    const result = await secureAction({
+        confirmTitle: "Send in this ad?",
+        confirmBody: `<p>You pay half now: <b>${pogs(half)}</b> to Formbar pool #${state.config.taxPoolId}. Once an admin approves your ad, you pay the other <b>${pogs(half)}</b> and it starts showing.</p>
+            <p class="muted">If your ad is declined, or you cancel it, this half isn't refunded.</p>`,
+        pinText: `Enter your Formbar PIN to pay ${fmt(half)} digipogs.`,
+        waitTitle: "Sending in your ad...",
+        run: (pin) => api("POST", "/ads", { slot: values.slot, title: values.title, url: values.url, impressions, image: picture.url, pin }),
+        doneTitle: "Ad sent for approval",
+        doneText: "You'll get a notification when an admin has looked at it.",
+    });
+    if (result) after?.();
+}
+
+/** Pay for an approved ad (PIN), which starts it. */
+async function payForAdFlow(a, after) {
+    const result = await secureAction({
+        confirmTitle: "Start this ad?",
+        confirmBody: `<p><b>${esc(a.title)}</b>: ${fmt(a.impressions)} impressions. Pay the other half, <b>${pogs(a.due)}</b>, to Formbar pool #${state.config.taxPoolId} to start it.</p>`,
+        pinText: `Enter your Formbar PIN to pay ${fmt(a.due)} digipogs.`,
+        waitTitle: "Paying for your ad...",
+        run: (pin) => api("POST", `/ads/${a.id}/pay`, { pin }),
+        doneTitle: "Your ad is running!",
+        doneText: `${esc(a.title)} will be shown ${fmt(a.impressions)} times.`,
+        doneSound: "purchaseComplete",
+    });
+    if (result) after?.();
 }
 
 let lastHash = location.hash;
@@ -2046,7 +2463,215 @@ async function adminAnnounceFlow() {
 
 document.addEventListener("click", (e) => {
     if (e.target.closest?.("#admin-announce-btn")) adminAnnounceFlow();
+    if (e.target.closest?.("#admin-run-btn")) api("POST", "/admin/run").catch((err) => errorDialog(err.message));
 });
+
+const RUN_FRAMES = ["/img/run/run-1.png", "/img/run/run-2.png"];
+const RUN_STAND = "/img/run/stand.png";
+// What he says once he's caught, one line at a time. Only the first comes with a sound.
+const RUN_DIALOGUE = [
+    "What do you think you are doing?",
+    "I have waited so long for you to find me.",
+    `Come back to me once you have found <span class="found-blue">everything i need to come back</span>`,
+    "Bring it to me in your settings. You only have five tries.",
+];
+// Set in this browser once someone has heard him out: it unlocks the code box in Settings.
+const FOUND_HIM_KEY = "fbay.foundHim";
+// Wrong codes entered in this browser. After MAX_CODE_TRIES the code box is gone for good.
+const CODE_TRIES_KEY = "fbay.codeTries";
+const MAX_CODE_TRIES = 5;
+// When a new round of the code hunt starts, every browser forgets its wrong tries.
+const CODE_RESET_KEY = "fbay.codeTriesReset";
+function codeTries() {
+    const reset = state.config ? String(state.config.codeRound ?? "") : null;
+    if (reset !== null && localStorage.getItem(CODE_RESET_KEY) !== reset) {
+        localStorage.removeItem(CODE_TRIES_KEY);
+        localStorage.setItem(CODE_RESET_KEY, reset);
+    }
+    return Number(localStorage.getItem(CODE_TRIES_KEY)) || 0;
+}
+// The hidden spot between Home and Shop (it shows the code) is there while the code box is.
+// Whether this browser has heard the runner out this round (a new round means catching him again).
+const heardHim = () => Boolean(state.config) && localStorage.getItem(FOUND_HIM_KEY) === String(state.config.codeRound);
+// The code box and the hidden spot: there until the tries run out or someone finds the code.
+const codeHuntOpen = () => heardHim() && codeTries() < MAX_CODE_TRIES && !state.config?.codeFound;
+
+/**
+ * Everything goes pitch black and silent, and nothing on the page can be clicked, typed into or
+ * scrolled any more, until it is reloaded or the returned layer's restore() is called.
+ * @returns {HTMLElement & {restore: () => void}} The black layer.
+ */
+function blackOutPage() {
+    sfx.silenceAll();
+    const dark = document.createElement("div");
+    dark.className = "blackout";
+    document.body.append(dark);
+    document.documentElement.classList.add("blacked-out");
+    document.activeElement?.blur?.();
+    const block = (ev) => ev.preventDefault();
+    const blockPointer = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+    };
+    const blocked = ["keydown", "keyup", "keypress", "wheel", "touchmove"];
+    for (const type of blocked) window.addEventListener(type, block, { capture: true, passive: false });
+    window.addEventListener("pointerdown", blockPointer, { capture: true });
+    // Back to normal: the page shows again, and sound and music come back.
+    dark.restore = () => {
+        for (const type of blocked) window.removeEventListener(type, block, { capture: true });
+        window.removeEventListener("pointerdown", blockPointer, { capture: true });
+        document.documentElement.classList.remove("blacked-out");
+        dark.remove();
+        sfx.unsilence();
+    };
+    return dark;
+}
+
+/** The hidden spot between Home and Shop was clicked: show the code. */
+async function revealCode() {
+    if (document.querySelector(".code-reveal")) return;
+    try {
+        const { code, done, message } = await api("GET", "/secret-code/where");
+        const box = document.createElement("div");
+        box.className = "code-reveal";
+        box.innerHTML = `<p${done ? ' class="deed"' : ""}>${esc(done ? message : code)}</p>`;
+        // Click outside the code to close it (the code itself can be selected and copied).
+        box.addEventListener("click", (e) => e.target === box && box.remove());
+        document.body.append(box);
+    } catch (err) {
+        errorDialog(err.message);
+    }
+}
+
+document.addEventListener("click", (e) => {
+    if (e.target.closest?.(".between")) revealCode();
+});
+
+// Over the hidden spot the cursor stays as it is, with a blue glow behind it.
+const spotGlow = document.createElement("div");
+spotGlow.className = "spot-glow";
+document.addEventListener("pointermove", (e) => {
+    const over = Boolean(e.target.closest?.(".between"));
+    if (over && !spotGlow.isConnected) document.body.append(spotGlow);
+    if (!over && spotGlow.isConnected) spotGlow.remove();
+    if (over) spotGlow.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+});
+
+// What Elux says to each wrong code, one per try. The last one comes as the box disappears.
+const WRONG_CODE_LINES = [
+    "that is not it. i can still wait.",
+    "no. that is not mine. look harder.",
+    "wrong again. i am so tired of waiting.",
+    "one more like that and i stop waiting for you.",
+    "you were never going to find me.",
+];
+// The laugh is 2.2 s long; the run takes about 3/4 of it.
+const RUN_MS = 1650;
+
+/**
+ * Do the Thing: the runner crosses the screen once, left to right, laughing, then is gone.
+ * Click him on the way and he stops and stands there, alone, with everything else gone pitch
+ * black and silent, and talks (RUN_DIALOGUE), one line after another on its own. After the last
+ * one Fbay reloads, and Settings has a code box that wasn't there before.
+ * That only happens on the clicker's screen.
+ */
+async function runAcross() {
+    if (document.querySelector(".runner")) return;
+    await Promise.all([...RUN_FRAMES, RUN_STAND].map((src) => new Promise((done) => Object.assign(new Image(), { onload: done, onerror: done, src }))));
+    const runner = document.createElement("div");
+    runner.className = "runner";
+    runner.setAttribute("aria-hidden", "true");
+    let frame = 0;
+    runner.style.backgroundImage = `url("${RUN_FRAMES[0]}")`;
+    document.body.append(runner);
+    sfx.play("laugh");
+    const step = setInterval(() => (runner.style.backgroundImage = `url("${RUN_FRAMES[(frame = 1 - frame)]}")`), 70);
+    const run = runner.animate([{ transform: "translateX(-100%)" }, { transform: `translateX(${window.innerWidth}px)` }], { duration: RUN_MS, easing: "linear" });
+    run.onfinish = run.oncancel = () => {
+        clearInterval(step);
+        runner.remove();
+    };
+    // Once the code has been found he just runs past: there's nothing left to catch him for.
+    if (state.config?.codeFound) {
+        runner.classList.add("uncatchable");
+        return;
+    }
+    runner.addEventListener(
+        "pointerdown",
+        (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            run.onfinish = run.oncancel = null;
+            run.pause();
+            clearInterval(step);
+            runner.style.backgroundImage = `url("${RUN_STAND}")`;
+            runner.classList.add("caught");
+            const dark = blackOutPage();
+            speak(dark, RUN_DIALOGUE, {
+                onLine: (i) => i === RUN_DIALOGUE.length - 1 && localStorage.setItem(FOUND_HIM_KEY, String(state.config?.codeRound ?? "")),
+                onEnd: () => location.reload(),
+            });
+        },
+        { once: true }
+    );
+}
+
+/**
+ * Elux talks on a blacked-out screen: a beat after it goes black, each line pops up at the
+ * bottom, stays long enough to read (longer lines longer) and is replaced by the next. Only the
+ * first comes with a sound (the only sound left).
+ * @param {HTMLElement} dark - From blackOutPage().
+ * @param {string[]} lines - HTML.
+ * @param {{onLine?: (i: number) => void, onEnd?: () => void}} [hooks]
+ */
+function speak(dark, lines, { onLine, onEnd } = {}) {
+    const line = document.createElement("p");
+    line.className = "blackout-line";
+    line.setAttribute("role", "alert");
+    dark.append(line);
+    const say = (i) => {
+        if (i >= lines.length) return onEnd?.();
+        line.innerHTML = lines[i];
+        line.classList.add("shown");
+        if (i === 0) sfx.play("textShow", { evenWhenSilenced: true });
+        onLine?.(i);
+        setTimeout(() => say(i + 1), 2200 + 45 * line.textContent.length);
+    };
+    setTimeout(() => say(0), 1200);
+}
+
+// What Elux says when he comes back, once someone has found the code.
+const RETURN_DIALOGUE = ["Well well well... so you have done it.", "I will come back to you.", "1/26/27, we will meet again.", "Soon."];
+
+// The laugh is 2.2 s long; the screen comes back once it's over.
+const LAUGH_MS = 2300;
+
+/**
+ * Someone found the code: every open Fbay screen goes black, Elux stands in the middle and
+ * says RETURN_DIALOGUE. Then he vanishes, laughs in the dark, and the screen goes back to normal
+ * (the hunt is over, so the hidden spot is gone).
+ */
+function eluxReturns() {
+    if (document.querySelector(".blackout")) return;
+    if (state.config) state.config.codeFound = true;
+    const dark = blackOutPage();
+    const elux = document.createElement("div");
+    elux.className = "runner caught elux-center";
+    elux.setAttribute("aria-hidden", "true");
+    elux.style.backgroundImage = `url("${RUN_STAND}")`;
+    document.body.append(elux);
+    speak(dark, RETURN_DIALOGUE, {
+        onEnd: () => {
+            elux.remove();
+            dark.replaceChildren();
+            sfx.play("laugh", { evenWhenSilenced: true });
+            setTimeout(() => {
+                dark.restore();
+                render();
+            }, LAUGH_MS);
+        },
+    });
+}
 
 function connectStream() {
     stream?.close();
@@ -2059,6 +2684,16 @@ function connectStream() {
             toast("Fbay", msg.text);
         } else if (msg.type === "announcement") {
             showAnnouncement(msg);
+        } else if (msg.type === "run") {
+            runAcross();
+        } else if (msg.type === "hunt-restart") {
+            // An admin started the code hunt over: a new round, open again.
+            if (state.config) Object.assign(state.config, { codeRound: msg.round, codeFound: false });
+            renderNav();
+            if ((location.hash || "").startsWith("#/settings")) render();
+        } else if (msg.type === "blackout") {
+            // Someone found the code: every screen goes black, Elux comes back, and the hunt is over.
+            eluxReturns();
         } else if (msg.type === "balance") {
             refreshMe().catch(() => {});
         } else if (msg.type === "listing") {

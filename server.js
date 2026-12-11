@@ -8,6 +8,7 @@ const { openDatabase } = require("./lib/db");
 const { FormbarClient } = require("./lib/formbar");
 const { Market } = require("./lib/market");
 const { Admin } = require("./lib/admin");
+const { Ads } = require("./lib/ads");
 const { createApiRouter } = require("./lib/routes");
 const appConfig = require("./config");
 const { Uploads } = require("./lib/uploads");
@@ -103,7 +104,8 @@ async function main() {
     // Requests are small, except an admin importing an Fbay data file.
     const smallJson = express.json({ limit: "64kb" });
     const importJson = express.json({ limit: "20mb" });
-    app.use((req, res, next) => (req.path === "/api/admin/import" ? importJson : smallJson)(req, res, next));
+    const pictureJson = express.json({ limit: "5mb" });
+    app.use((req, res, next) => (req.path === "/api/admin/import" ? importJson : req.path === "/api/ads/picture" ? pictureJson : smallJson)(req, res, next));
     const sessionStore = new SqliteSessionStore(db);
     setInterval(() => sessionStore.prune(), 60 * 60 * 1000).unref();
     app.use(
@@ -118,7 +120,8 @@ async function main() {
         })
     );
     const uploads = new Uploads({ db, dir: path.join(path.dirname(path.resolve(dbPath)), "uploads") });
-    app.use("/api", createApiRouter({ market, formbar, admin, stock }));
+    const ads = new Ads({ market, formbar, admin, uploads });
+    app.use("/api", createApiRouter({ market, formbar, admin, stock, ads, uploads }));
     app.use(
         "/uploads",
         express.static(uploads.dir, {

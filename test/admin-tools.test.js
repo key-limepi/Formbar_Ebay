@@ -149,3 +149,51 @@ test("dashboard totals subtract refunds", async () => {
     assert.equal(summary.period.sales, 1, "a fully refunded sale is not counted");
     assert.equal(summary.period.volume, 400);
 });
+
+test("a buyer asks for a refund; the admins see it and refunding approves it", async () => {
+    const { market, admin, users, formbar } = await setup();
+    const listing = await market.createListing(users[2], { type: "sale", itemId: 4, quantity: 1, price: 300, pin: "1234" });
+    await market.buyNow(users[4], listing.id, "1234");
+    assert.throws(() => admin.requestRefund(users[3], listing.id, "Mine now?"), /Only the buyer/);
+    assert.throws(() => admin.requestRefund(users[4], listing.id, "   "), /why you want/);
+    assert.throws(() => admin.requestRefund(users[4], listing.id, "x".repeat(501)), /500 characters/);
+
+    const req = admin.requestRefund(users[4], listing.id, "  Never showed up in my inventory.  ");
+    assert.equal(req.status, "pending");
+    assert.equal(req.reason, "Never showed up in my inventory.");
+    assert.throws(() => admin.requestRefund(users[4], listing.id, "Again"), /already asked/);
+    assert.ok(market.db.prepare("SELECT 1 FROM notifications WHERE user_id = 6 AND type = 'refund_request'").get(), "the admin is told");
+
+    const waiting = admin.refundRequests();
+    assert.equal(waiting.pending, 1);
+    assert.equal(waiting.requests[0].listing.id, listing.id);
+    assert.equal(waiting.requests[0].listing.canRefund, true);
+
+    const before = pogs(formbar, 4);
+    await admin.refundListing(users[6], listing.id, { pin: "1234" });
+    assert.equal(pogs(formbar, 4), before + 300);
+    assert.equal(admin.refundRequestFor(listing.id).status, "approved");
+    assert.equal(admin.refundRequests().pending, 0);
+    assert.equal(admin.refundRequests({ status: "all" }).requests[0].resolvedBy.id, 6);
+});
+
+test("an admin can decline a refund request, and the buyer can't ask again", async () => {
+    const { market, admin, users } = await setup();
+    const listing = await market.createListing(users[2], { type: "sale", itemId: 4, quantity: 1, price: 100, pin: "1234" });
+    await market.buyNow(users[4], listing.id, "1234");
+    const req = admin.requestRefund(users[4], listing.id, "Changed my mind");
+    const declined = admin.declineRefund(users[6], req.id, "Sales are final");
+    assert.equal(declined.status, "declined");
+    assert.equal(declined.response, "Sales are final");
+    assert.match(market.db.prepare("SELECT text FROM notifications WHERE user_id = 4 AND type = 'refund_declined'").get().text, /Sales are final/);
+    assert.throws(() => admin.declineRefund(users[6], req.id), /already handled/);
+    assert.throws(() => admin.requestRefund(users[4], listing.id, "Please?"), /already said no/);
+    assert.equal(market.detail(listing.id).status, "sold", "the sale is untouched");
+    assert.equal(admin.db.prepare("SELECT COUNT(*) AS n FROM admin_actions WHERE action = 'decline_refund'").get().n, 1);
+});
+
+test("nobody can ask for a refund on a listing they did not buy", async () => {
+    const { market, admin, users } = await setup();
+    const trade = await market.createListing(users[2], { type: "trade", itemId: 4, quantity: 1, tradeWants: "cat", pin: "1234" });
+    assert.throws(() => admin.requestRefund(users[4], trade.id, "Please"), /Only the buyer/);
+});

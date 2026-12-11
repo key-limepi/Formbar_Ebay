@@ -23,6 +23,8 @@ const SOUNDS = {
     homeClose: { src: "/sounds/home/Sample_0002.wav", volume: 0.5 },
     keyBack: { src: "/sounds/keyboard/Sample_0012.wav", volume: 0.5 },
     keyOk: { src: "/sounds/keyboard/Sample_0020.wav", volume: 0.5 },
+    laugh: { src: "/sounds/elux_laugh.mp3", volume: 0.9 },
+    textShow: { src: "/sounds/text_show.mp3", volume: 0.9 },
 };
 
 const keyboardSample = (n) => `/sounds/keyboard/Sample_${n}.wav`;
@@ -43,7 +45,7 @@ const sfxMaster = () => (getSettings().sfx ? (0.4 * getSettings().sfxVolume) / 1
 const MUSIC_TRACKS = { login: "/music/login.mp3", shopping: "/music/shopping.mp3", listing: "/music/listing.mp3" };
 // Settings volume 50 (the default) gives a music volume of 0.15.
 const musicVolume = () => (0.3 * getSettings().musicVolume) / 100;
-const musicAllowed = () => !muted && unlocked && !document.hidden && getSettings().music;
+const musicAllowed = () => !muted && !silenced && unlocked && !document.hidden && getSettings().music;
 const MUSIC_DELAY_MS = 300;
 const MUSIC_FADE_MS = 700;
 /** @type {Record<string, HTMLAudioElement>} */
@@ -53,6 +55,10 @@ let currentTrack = "shopping";
 
 const cache = new Map();
 let muted = localStorage.getItem("fbay.muted") === "1";
+// Set by silenceAll(): nothing plays again until the page is reloaded.
+let silenced = false;
+/** Sound effects playing right now, so silenceAll() can cut them off. */
+const playing = new Set();
 let unlocked = false;
 let lastHover = 0;
 
@@ -81,11 +87,12 @@ function base(src) {
 /**
  * Play a sound by name. Overlapping plays use clones so rapid clicks all sound.
  * @param {keyof SOUNDS} name
- * @param {{volume?: number}} [opts]
+ * @param {{volume?: number, evenWhenSilenced?: boolean}} [opts] - evenWhenSilenced plays it after
+ *   silenceAll() (the mute button still wins).
  */
 export function play(name, opts = {}) {
     const def = SOUNDS[name];
-    if (!def || muted || !unlocked) return;
+    if (!def || muted || (silenced && !opts.evenWhenSilenced) || !unlocked) return;
     playSrc(def.src, opts.volume ?? def.volume);
 }
 
@@ -98,19 +105,36 @@ function playSrc(src, volume) {
     const level = volume * sfxMaster();
     if (level <= 0) return;
     node.volume = Math.max(0, Math.min(1, level));
-    node.play().catch(() => {});
+    playing.add(node);
+    node.addEventListener("ended", () => playing.delete(node), { once: true });
+    node.play().catch(() => playing.delete(node));
+}
+
+/** Let sound play again after silenceAll(), and pick the music back up. */
+export function unsilence() {
+    silenced = false;
+    startMusic();
+}
+
+/** Stop every sound and all music at once, and keep the page silent until unsilence() or a reload. */
+export function silenceAll() {
+    silenced = true;
+    stopMusic();
+    for (const node of playing) node.pause();
+    playing.clear();
+    document.querySelectorAll("audio, video").forEach((el) => el.pause());
 }
 
 /** Key click for typing and the PIN pad. */
 export function key() {
-    if (muted || !unlocked) return;
+    if (muted || silenced || !unlocked) return;
     const sound = pickRandom(KEY_SOUNDS);
     playSrc(sound.src, sound.volume);
 }
 
 /** Telephone keypad beep, for password fields. */
 export function phoneKey() {
-    if (muted || !unlocked) return;
+    if (muted || silenced || !unlocked) return;
     playSrc(pickRandom(PHONE_SOUNDS), 0.45);
 }
 

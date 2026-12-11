@@ -2935,3 +2935,290 @@ table.simple th {
     font-weight: 600;
     margin: 10px 0;
 }
+
+/* Do the Thing: the runner that crosses everyone's screen. */
+.runner {
+    position: fixed;
+    left: 0;
+    top: calc(50% - 100px);
+    width: 134px;
+    height: 200px;
+    z-index: 2147483647;
+    cursor: pointer;
+    background: no-repeat center bottom / contain;
+    transform: translateX(-100%);
+}
+
+/* When the code is found he comes back, standing in the middle of everyone's black screen. */
+.runner.elux-center {
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+/* Once the code has been found he can't be caught: clicks go straight through him. */
+.runner.uncatchable {
+    pointer-events: none;
+}
+
+/* Clicked mid-run: he stops, and everything else goes pitch black. */
+.runner.caught {
+    cursor: default;
+}
+
+.blackout {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483646;
+    background: #000;
+}
+
+.blackout-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 8vh;
+    margin: 0;
+    padding: 0 20px;
+    text-align: center;
+    color: #fff;
+    font-family: "Comic Sans MS", "Comic Sans", "Chalkboard SE", cursive;
+    font-size: clamp(22px, 3.2vw, 36px);
+    /* Hidden until app.js shows it (with its sound), then it just appears: no fade. */
+    visibility: hidden;
+}
+
+.blackout-line.shown {
+    visibility: visible;
+}
+
+html.blacked-out,
+html.blacked-out body {
+    overflow: hidden;
+}
+
+/* Words in the runner's dialogue colored rgb(0, 0, 255). */
+.found-blue {
+    color: rgb(0, 0, 255);
+}
+
+/* The code box in Settings (unlocked by the runner): a normal setting, in blue Comic Sans, with
+   blue instead of purple for its border, input outline and button. */
+.settings .code-panel {
+    --accent: rgb(0, 0, 255);
+    --accent-dark: rgb(0, 0, 200);
+    --accent-deep: rgb(0, 0, 160);
+    --accent-soft: #d3d8ff;
+    --accent-glow: rgba(0, 0, 255, 0.3);
+}
+
+:root[data-theme="dark"] .settings .code-panel {
+    --accent-soft: #252a6b;
+}
+
+.settings .code-panel .btn {
+    background: linear-gradient(#ffffff 0%, #ffffff 55%, #eef0ff 100%);
+    box-shadow:
+        0 3px 0 rgba(0, 0, 160, 0.18),
+        0 6px 14px rgba(0, 0, 0, 0.08),
+        inset 0 -4px 8px rgba(0, 0, 255, 0.08);
+}
+
+:root[data-theme="dark"] .settings .code-panel .btn {
+    background: linear-gradient(#272a40 0%, #232639 55%, #282d4c 100%);
+    box-shadow:
+        0 3px 0 rgba(0, 0, 0, 0.35),
+        0 6px 14px rgba(0, 0, 0, 0.3),
+        inset 0 -4px 8px rgba(0, 0, 255, 0.12);
+}
+
+.settings .code-panel .btn:hover,
+.settings .code-panel .btn:focus-visible,
+:root[data-theme="dark"] .settings .code-panel .btn:hover,
+:root[data-theme="dark"] .settings .code-panel .btn:focus-visible {
+    box-shadow:
+        0 0 0 5px var(--accent-glow),
+        0 6px 14px rgba(0, 0, 0, 0.1);
+}
+
+/* Its text: blue Comic Sans. */
+.settings .code-panel,
+.settings .code-panel * {
+    color: rgb(0, 0, 255) !important;
+    font-family: "Comic Sans MS", "Comic Sans", "Chalkboard SE", cursive !important;
+}
+
+/* One red X per wrong code, under the reply. */
+.settings .code-panel .code-xs {
+    color: rgb(255, 0, 0) !important;
+    letter-spacing: 4px;
+}
+
+/* The hidden spot in the gap between Home and Shop. It takes no room of its own. */
+.between {
+    align-self: stretch;
+    width: 10px;
+    min-height: 36px;
+    margin: 0 -7px;
+    position: relative;
+    z-index: 1;
+}
+
+/* The blue glow behind the cursor while it is over the hidden spot (the cursor itself is
+   unchanged; it is always drawn on top). */
+.spot-glow {
+    position: fixed;
+    /* Centered on the arrow (which hangs down and right from the pointer's tip), barely bigger. */
+    left: -6px;
+    top: -3px;
+    width: 24px;
+    height: 26px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 2147483644;
+    background: radial-gradient(ellipse, rgba(0, 90, 255, 0.3) 0%, rgba(0, 90, 255, 0.12) 45%, rgba(0, 90, 255, 0) 70%);
+}
+
+/* The code, shown when the hidden spot is clicked. */
+.code-reveal {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483645;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.9);
+}
+
+.code-reveal p.deed {
+    word-break: normal;
+}
+
+.code-reveal p {
+    margin: 0;
+    padding: 0 20px;
+    color: rgb(0, 0, 255);
+    font-family: "Comic Sans MS", "Comic Sans", "Chalkboard SE", cursive;
+    font-size: clamp(22px, 4vw, 40px);
+    user-select: all;
+    text-align: center;
+    word-break: break-all;
+}
+
+/* Ads: a banner above the page, and two ads down the side when the window has room. */
+.ad-banner {
+    max-width: 728px;
+    margin: 4px auto 10px;
+    padding: 0 16px;
+}
+
+.ad {
+    position: relative;
+    display: block;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--wii-line);
+    background: var(--wii-panel);
+}
+
+.ad img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.ad-banner .ad {
+    aspect-ratio: 728 / 90;
+}
+
+.ad-tag {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font-size: 11px;
+    line-height: 16px;
+}
+
+.ad-rail {
+    position: fixed;
+    right: 16px;
+    top: 90px;
+    bottom: 76px;
+    width: 160px;
+    z-index: 20;
+    display: none;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+@media (min-width: 1480px) {
+    .ad-rail:not(.hidden) {
+        display: flex;
+    }
+}
+
+.ad-rail .ad {
+    width: 160px;
+    height: 300px;
+}
+
+.ad-slot:empty {
+    visibility: hidden;
+}
+
+/* Ads in My Fbay and the admin panel. */
+.ad-row {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+}
+
+.ad-row h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ad-info {
+    flex: 1;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.ad-preview {
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--wii-line);
+    background: var(--wii-bg);
+    flex: none;
+}
+
+.ad-preview img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.ad-preview.wide {
+    width: min(364px, 100%);
+    aspect-ratio: 728 / 90;
+}
+
+.ad-preview.tall {
+    width: 80px;
+    height: 150px;
+}
+
+#ad-picture-preview .ad-preview {
+    margin-top: 6px;
+}

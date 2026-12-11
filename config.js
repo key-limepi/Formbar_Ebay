@@ -15,4 +15,10 @@ module.exports = {
     // The mascot picture: a file in public/img (SVG, PNG or WebP). Every page loads it from
     // /img/mascot, so swapping the mascot only means changing this name and restarting Fbay.
     mascotImage: "fbay-mascot.png",
+    // The hidden code box in Settings (it appears after someone catches the runner during Do the
+    // Thing) knows its code from lib/secret-code.js, where only the code's hash is kept.
+    // Everyone gets five wrong tries in that code box, counted in their own browser, and once
+    // someone finds the code the hunt is over. Admins can start it over from the admin panel;
+    // changing this number (and restarting Fbay) also starts it over.
+    codeTriesReset: 2,
 };
