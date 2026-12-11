@@ -100,7 +100,10 @@ async function main() {
     const app = express();
     app.disable("x-powered-by");
     app.set("trust proxy", 1);
-    app.use(express.json({ limit: "64kb" }));
+    // Requests are small, except an admin importing an Fbay data file.
+    const smallJson = express.json({ limit: "64kb" });
+    const importJson = express.json({ limit: "20mb" });
+    app.use((req, res, next) => (req.path === "/api/admin/import" ? importJson : smallJson)(req, res, next));
     const sessionStore = new SqliteSessionStore(db);
     setInterval(() => sessionStore.prune(), 60 * 60 * 1000).unref();
     app.use(

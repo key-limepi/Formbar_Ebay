@@ -1881,10 +1881,60 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
             adminBanFlow(all.find((u) => u.id === id) || { id, displayName: `User #${id}` }, reload);
         };
         bindAdminShell();
+    } else if (tab === "data") {
+        view.innerHTML = adminShell(tabs, tab, `<div class="admin-page">
+            <div class="panel"><h3>Download a backup</h3>
+                <p>Save everything on this server (listings, bids, offers, deliveries, feedback, bans and more) as one Fbay data file. Fbay also saves this automatically every minute next to its database.</p>
+                <a class="btn primary" href="/api/admin/export" download>${icon("box", { size: 20 })} Download Data</a>
+            </div>
+            <div class="panel"><h3>Import a data file</h3>
+                <p>Adds the listings and everything else in an Fbay data file that this server doesn't have yet. <b>Nothing here is deleted or changed</b>: anything already on this server is kept as it is.</p>
+                <p class="muted">Only import listings into the server they came from, for example after an update lost them. Two servers running the same listings would both close the same auctions and send the same deliveries.</p>
+                <label class="btn" id="import-pick">${icon("inbox", { size: 20 })} Choose a Data File...<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+                <div id="import-result"></div>
+            </div>
+        </div>`);
+        bindAdminShell();
+        $("#import-file").onchange = async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            let data;
+            try {
+                data = JSON.parse(await file.text());
+            } catch {
+                return errorDialog("That file isn't valid JSON.");
+            }
+            const t = data?.tables || {};
+            const count = (k) => (Array.isArray(t[k]) ? t[k].length : 0);
+            if (!count("listings") && !Object.keys(t).length) return errorDialog("That isn't an Fbay data file (it has no tables).");
+            const ok = await confirm(
+                "Import this data?",
+                `<p><b>${esc(file.name)}</b>${data.savedAt ? `, saved ${esc(new Date(data.savedAt).toLocaleString())}` : ""}${data.source ? ` from ${esc(data.source)}` : ""}</p>
+                <p>${fmt(count("listings"))} listings, ${fmt(count("bids"))} bids and ${fmt(count("users"))} users. Only what this server doesn't have yet is added; nothing is deleted or changed.</p>`,
+                "Import",
+                "Cancel"
+            );
+            if (!ok) return;
+            const wait = progress("Importing...", "Adding what's missing.");
+            try {
+                const { result } = await api("POST", "/admin/import", data);
+                await wait.finish();
+                const rows = Object.entries(result)
+                    .filter(([, c]) => c.added || c.skipped)
+                    .map(([table, c]) => `<tr><td>${esc(table)}</td><td><b>${fmt(c.added)}</b> added</td><td class="muted">${fmt(c.skipped)} already here</td></tr>`)
+                    .join("");
+                $("#import-result").innerHTML = `<table class="simple" style="margin-top:14px">${rows || `<tr><td>Nothing to import.</td></tr>`}</table>`;
+                toast("Import finished", "Missing data was added.", { sound: false });
+            } catch (err) {
+                wait.close();
+                errorDialog(err.message);
+            }
+        };
     }
 }
 
-const ADMIN_TABS = { overview: "Overview", listings: "Listings", users: "Users" };
+const ADMIN_TABS = { overview: "Overview", listings: "Listings", users: "Users", data: "Backup & Restore" };
 
 function adminShell(tabs, tab, body) {
     return `<div class="filters"><div class="tabs">${Object.entries(tabs)
