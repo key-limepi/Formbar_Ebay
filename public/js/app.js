@@ -2185,7 +2185,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                         if (values) adAction(`/admin/ads/${b.getAttribute(attr)}/${path}`, { reason: values.reason }, done);
                     })
             );
-        withReason("data-decline-ad", "decline", "Decline this ad?", "Decline", "Ad declined. What its owner paid isn't refunded automatically.");
+        view.querySelectorAll("[data-decline-ad]").forEach((b) => (b.onclick = () => declineAdFlow(data.ads.find((a) => a.id === Number(b.dataset.declineAd)), reload)));
         withReason("data-stop-ad", "stop", "Stop this ad?", "Stop Ad", "Ad stopped. Fbay doesn't refund it automatically.");
         bindAdminShell();
     } else if (tab === "users") {
@@ -2388,6 +2388,7 @@ function adRow(a, actions = "") {
             <div class="muted">${esc(slot?.label || a.slot)} · <a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.url)}</a></div>
             <div>${fmt(a.impressions - a.impressionsLeft)} of ${fmt(a.impressions)} impressions shown · ${fmt(a.clicks)} click${a.clicks === 1 ? "" : "s"} · ${a.due ? `${pogs(a.paid)} of ${pogs(a.price)} paid` : `${pogs(a.price)} paid`}</div>
             ${a.note ? `<div class="muted">Admin note: ${esc(a.note)}</div>` : ""}
+            ${a.refunded ? `<div class="muted">Refunded ${pogs(a.refunded)} when it was declined.</div>` : ""}
             ${actions ? `<div class="row" style="margin-top:8px">${actions}</div>` : ""}
         </div>
     </div>`;
@@ -2573,12 +2574,56 @@ async function makeAdFlow(after, { slot: startSlot = "banner" } = {}) {
     const result = await secureAction({
         confirmTitle: "Send in this ad?",
         confirmBody: `<p>You pay <b>${pogs(total)}</b> now, to Formbar pool #${state.config.taxPoolId}. Once an admin approves your ad, it starts showing right away.</p>
-            <p class="muted">If your ad is declined, or you cancel it, this isn't refunded automatically.</p>`,
+            <p class="muted">If an admin declines your ad, you get ${state.config.ads.declineRefundPercent}% of this back. If you cancel it yourself, it isn't refunded.</p>`,
         pinText: `Enter your Formbar PIN to pay ${fmt(total)} digipogs.`,
         waitTitle: "Sending in your ad...",
         run: (pin) => api("POST", "/ads", { slot: values.slot, title, url: link.url, impressions, image, pin }),
         doneTitle: "Ad sent for approval",
         doneText: "It starts showing as soon as an admin approves it. You'll get a notification when they do.",
+    });
+    if (result) after?.();
+}
+
+/**
+ * An admin declines an ad: its owner gets a share of what they paid back from the pool, so the
+ * admin enters the pool's PIN.
+ */
+async function declineAdFlow(a, after) {
+    const poolId = state.config.taxPoolId;
+    const percent = state.config.ads.declineRefundPercent;
+    const refund = Math.floor((a.paid * percent) / 100);
+    const values = await formDialog({
+        title: "Decline this ad?",
+        body: `<p><b>${esc(a.title)}</b> by ${esc(a.owner.displayName)}.</p>
+            ${
+                refund > 0
+                    ? `<p>${esc(a.owner.displayName)} paid <b>${pogs(a.paid)}</b> and gets <b>${pogs(refund)}</b> back (${percent}%) from pool #${poolId}. The pool sends <b>${pogs(grossUp(refund))}</b> to cover Formbar's 10% transfer tax, and you'll need the pool's PIN.</p>`
+                    : `<p class="muted">Nothing was paid for this ad, so there's nothing to refund.</p>`
+            }
+            <label>Reason (shown to the owner)<input class="field" name="reason" maxlength="200" placeholder="Optional"></label>`,
+        ok: "Decline",
+        danger: true,
+    });
+    if (!values) return;
+    if (refund <= 0) {
+        try {
+            await api("POST", `/admin/ads/${a.id}/decline`, { reason: values.reason });
+            toast("Ad declined.", "", { sound: false });
+            after?.();
+        } catch (err) {
+            errorDialog(err.message);
+        }
+        return;
+    }
+    const result = await secureAction({
+        confirmTitle: "Decline and refund?",
+        confirmBody: `<p>${esc(a.owner.displayName)} gets <b>${pogs(refund)}</b> back from pool #${poolId}.</p>`,
+        pinText: `Enter the PIN for pool #${poolId}.`,
+        waitTitle: "Sending the refund...",
+        run: (pin) => api("POST", `/admin/ads/${a.id}/decline`, { reason: values.reason, pin }),
+        doneTitle: "Ad declined",
+        doneText: `${esc(a.owner.displayName)} got ${pogs(refund)} back.`,
+        doneSound: "reverb",
     });
     if (result) after?.();
 }

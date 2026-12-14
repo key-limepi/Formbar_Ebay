@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { openDatabase } = require("../lib/db");
-const { MockFormbar } = require("./fake-formbar");
+const { MockFormbar, POOL_PIN } = require("./fake-formbar");
 const { Market } = require("../lib/market");
 const { Admin } = require("../lib/admin");
 const { Ads, checkAdUrl, POGS_PER_IMPRESSION } = require("../lib/ads");
@@ -78,7 +78,7 @@ test("an ad is paid for in full (to the pool), reviewed, then shown until its im
 test("admins can decline or stop ads, and owners can cancel unpaid ones", async () => {
     const { ads, users } = await setup();
     const a = await ads.create(users[4], ad(), "1234");
-    assert.equal(ads.decline(users[6], a.id, "Not school appropriate").note, "Not school appropriate");
+    assert.equal((await ads.decline(users[6], a.id, "Not school appropriate", POOL_PIN)).note, "Not school appropriate");
     assert.throws(() => ads.approve(users[6], a.id), /waiting for review/);
     const b = await ads.create(users[4], ad({ slot: "left" }), "1234");
     assert.throws(() => ads.cancel(users[3], b.id), /isn't your ad/);
@@ -100,4 +100,27 @@ test("an older, half-paid ad still needs its other half paid after approval", as
     const live = await ads.pay(users[4], made.id, "1234");
     assert.equal(live.status, "live");
     assert.equal(pogs(formbar, 4), before - 15, "the other half");
+});
+
+test("a declined ad's owner gets 70% of what they paid back from the pool", async () => {
+    const { db, formbar, ads, users } = await setup();
+    const made = await ads.create(users[4], ad({ impressions: 10 }), "1234");
+    db.prepare("UPDATE mock_pools SET digipogs = 1000 WHERE id = ?").run(POOL);
+    const owner = pogs(formbar, 4);
+    const pool = poolPogs(formbar);
+
+    await assert.rejects(ads.decline(users[6], made.id, "No", "0000"), /PIN/, "a wrong pool PIN...");
+    assert.equal(ads.mine(4)[0].status, "pending", "...leaves the ad as it was");
+    assert.equal(pogs(formbar, 4), owner);
+
+    const declined = await ads.decline(users[6], made.id, "Broken picture", POOL_PIN);
+    assert.equal(declined.status, "declined");
+    assert.equal(declined.refunded, 70, "70% of the 100 they paid");
+    assert.equal(pogs(formbar, 4), owner + 70, "the owner gets the full 70 after Formbar's tax");
+    assert.equal(poolPogs(formbar), pool - 78, "the pool sends enough to cover the tax");
+    await assert.rejects(ads.decline(users[6], made.id, "", POOL_PIN), /aren't running/, "only once");
+
+    const half = await ads.create(users[4], ad(), "1234");
+    db.prepare("UPDATE ads SET deposit = 15 WHERE id = ?").run(half.id);
+    assert.equal((await ads.decline(users[6], half.id, "", POOL_PIN)).refunded, 10, "an older half-paid ad: 70% of the half, rounded down");
 });
