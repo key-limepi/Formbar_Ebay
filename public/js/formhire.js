@@ -292,7 +292,20 @@ function renderBanned({ ban, owed }) {
             <p>${esc(ban.message)}</p>
             ${
                 owed.length
-                    ? `<p>${ban.untilPaid ? "Pay what you owe to lift your ban:" : "You can still pay what you owe:"}</p><ul class="fv-owed">${owed.map((o) => `<li><a href="${esc(o.href)}">${o.kind === "request" ? "Pick a winner for" : "Pay for"} “${esc(o.title)}”</a></li>`).join("")}</ul>`
+                    ? `<div class="panel appeal-box appeal-owed" id="fv-owed">
+                        <div class="appeal-head"><b>${ban.untilPaid ? "Pay to lift your ban" : "Pay what you owe"}</b></div>
+                        <p class="muted">${ban.untilPaid ? "Pay for what you owe and your ban lifts right away." : "You can still pay for work that was delivered to you."}</p>
+                        ${owed
+                            .map(
+                                (o) => `<div class="appeal-owed-row"><div><b>${esc(o.title)}</b><div class="muted" style="font-size:13px">${o.kind === "request" ? "Your request: pick a winner and pay the reward" : "Delivered to you"}</div></div>
+                                ${
+                                    o.kind === "request"
+                                        ? `<a class="btn primary" href="${esc(o.href)}" data-sfx="select">Pick a Winner</a>`
+                                        : `<button class="btn primary" type="button" data-pay-order="${o.id}" data-sfx="select">Pay ${o.priceText ? esc(o.priceText) : `${o.price} Digipogs`}</button>`
+                                }</div>`
+                            )
+                            .join("")}
+                    </div>`
                     : ""
             }
             <div class="fv-appeal" id="fv-appeal"></div>
@@ -301,6 +314,24 @@ function renderBanned({ ban, owed }) {
             <a class="wii-wide" href="#/" data-sfx="close">Back to Fbay</a>
         </div>
     </div>`;
+    app.view.querySelectorAll("[data-pay-order]").forEach((b) => {
+        b.onclick = async () => {
+            const pin = await pinPad("Enter your Formbar PIN to approve the work and pay for it.");
+            if (!pin) return;
+            b.disabled = true;
+            try {
+                await app.api("POST", `/formhire/orders/${b.dataset.payOrder}/approve`, { pin });
+                const now = await app.api("GET", "/formhire/me/ban");
+                // The "ban is lifted" notification pops up on its own.
+                if (!now.ban) return renderFormhire([""], new URLSearchParams());
+                toast("Paid", "Thanks for paying.");
+                renderBanned(now);
+            } catch (err) {
+                b.disabled = false;
+                errorDialog(err);
+            }
+        };
+    });
     appealBox($("#fv-appeal"), "formhire", app.api);
     if (app.MascotRig) app.view.querySelector(".wii-error-mascot").append(new app.MascotRig({ size: 80, move: "dizzy", quiet: true }).el);
     sfx.play("error");
