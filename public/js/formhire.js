@@ -3,6 +3,7 @@
 // Formhire. Money works like Fbay: nothing is charged until the buyer approves the delivery.
 import * as sfx from "./sfx.js";
 import { appealBox } from "./appeals.js";
+import { rulesAgreed } from "./rules.js";
 import { paintShowcase } from "./colors.js";
 import { setupFormhireAdmin, renderFormhireAdmin } from "./formhire-admin.js";
 import { setupRequests, renderRequests, renderRequestForm, renderRequest, requestCard, myRequestsBody, REQUEST_GUIDE } from "./formhire-requests.js";
@@ -244,6 +245,8 @@ const WELCOMED_KEY = "formhire.welcomed";
 
 /** The first time someone opens Formhire: welcome them and warn them it's in beta. */
 async function welcomeOnce() {
+    // The rules come first.
+    await rulesAgreed;
     if (localStorage.getItem(WELCOMED_KEY)) return;
     localStorage.setItem(WELCOMED_KEY, "1");
     const pick = await dialog({

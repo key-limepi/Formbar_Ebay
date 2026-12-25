@@ -5,6 +5,7 @@ import { preloadFiles } from "./preload.js";
 import { mascotHTML, mountMascots, startBuddy, mascotReact, MascotRig } from "./mascot.js";
 import { applyColors, paintShowcase } from "./colors.js";
 import { appealBox, drawAdminAppeals } from "./appeals.js";
+import { rulesHTML, askRules, rulesAgreed } from "./rules.js";
 import { setupFormhire, renderFormhire, setSite, drawSiteSwitch, FORMHIRE_NAV, reportUserFlow, showFormhireGuide } from "./formhire.js";
 import { esc, dashHeader, groupedTabs, section, safeHref, fmt, pogs, timeLeft, ago, art, freezeGifs, icon, avatar, feedbackBadge, starRating, ratingBreakdown, reviewList, profileHeader, starPicker, bindStarPickers, toast, dialog, confirm, errorDialog, errorCode, pinPad, progress, payloadText } from "./ui.js";
 
@@ -2122,6 +2123,10 @@ async function renderSettings() {
                 <input class="slider" type="range" id="set-sfx-volume" min="0" max="100" step="5" value="${s.sfxVolume}" aria-label="Sound effects volume">
             </div>
             <p class="muted" style="margin-bottom:0">The speaker button at the top mutes everything at once.</p>
+        </div>
+        <div class="panel" id="settings-rules"><h3>Rules</h3>
+            <p class="muted">Everyone on Fbay and Formhire agrees to these.</p>
+            ${rulesHTML(state.config)}
         </div>
         ${
             state.user
@@ -4391,7 +4396,8 @@ async function boot() {
         }
         await loader.files("Loading sounds and music...", [...sfx.soundFiles(), sfx.musicFile(trackForHash())], 85);
         await loader.step("Loading the shop...", () => render(), 5);
-        catchUpAnnouncements().catch(() => {});
+        askRules({ user: state.user, config: state.config, api }).catch((err) => console.error(err));
+        rulesAgreed.then(catchUpAnnouncements).catch(() => {});
         loadBanner().catch(() => {});
     } catch (err) {
         ok = false;

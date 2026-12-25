@@ -5587,3 +5587,29 @@ a.admin-stat { color: inherit; text-decoration: none; }
 .price-range .field {
     width: 86px;
 }
+
+/* The rules: in Settings, and in the pop-up everyone agrees to once. */
+.rules-list {
+    text-align: left;
+    font-size: 16px;
+    line-height: 1.5;
+    margin: 0;
+    padding-left: 26px;
+}
+.rules-list li + li {
+    margin-top: 8px;
+}
+.rules-box {
+    max-height: 42vh;
+    overflow-y: auto;
+    border: 2px solid var(--wii-edge);
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin: 12px 0;
+}
+/* Small screens: a shorter list, so the Agree button shows without scrolling the pop-up. */
+@media (max-width: 600px) {
+    .rules-box {
+        max-height: 30vh;
+    }
+}
