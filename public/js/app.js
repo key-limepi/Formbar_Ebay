@@ -5,6 +5,7 @@ import { preloadFiles } from "./preload.js";
 import { mascotHTML, mountMascots, startBuddy, mascotReact, MascotRig } from "./mascot.js";
 import { applyColors, paintShowcase } from "./colors.js";
 import { appealBox, drawAdminAppeals } from "./appeals.js";
+import { FORMHIRE_ADMIN_TABS, drawFormhireAdminTab, formhireAdminStats } from "./formhire-admin.js";
 import { renderHelp } from "./help.js";
 import { showRules, askRules, rulesAgreed } from "./rules.js";
 import { setupFormhire, renderFormhire, setSite, drawSiteSwitch, FORMHIRE_NAV, reportUserFlow } from "./formhire.js";
@@ -133,10 +134,10 @@ const NAV = [
 /** Draw the main menu with the current section highlighted. */
 function renderNav() {
     const [first, second] = (location.hash || "#/").slice(2).split("?")[0].split("/");
-    // Formhire has its own menu; its sections are the part after "formhire/". The login and
-    // settings pages keep the menu of the site you came from.
-    const formhire = first === "formhire" || (["login", "settings"].includes(first) && document.documentElement.dataset.site === "formhire");
-    const section = formhire ? second || "" : first.split(/[/?]/)[0];
+    // Formhire has its own menu; its sections are the part after "formhire/". The login,
+    // settings and admin pages keep the menu of the site you came from.
+    const formhire = first === "formhire" || (["login", "settings", "admin"].includes(first) && document.documentElement.dataset.site === "formhire");
+    const section = first === "formhire" ? second || "" : first;
     const menu = formhire ? FORMHIRE_NAV : NAV;
     const links = menu.filter((n) => (!n.signedIn || state.user) && (!n.admin || state.user?.admin)).map((n) => {
         const badge = n.href === "#/my" && state.toPay ? ` <span class="nav-badge" title="${state.toPay} waiting for you to pay">${state.toPay}</span>` : "";
@@ -881,7 +882,7 @@ async function renderListing(id) {
         l.isSeller && active
             ? `<div class="panel"><h3>Your listing</h3><p class="muted">Your item is held safely by Fbay. Ending the listing sends it back to your inventory${l.type === "auction" ? " (only before the first bid)" : ""}.</p>
                ${l.type === "sale" ? `<p>${l.discountPercent ? `Current discount: <b>${l.discountPercent}% off</b> (${fmt(l.price)} instead of ${fmt(l.originalPrice)}).` : "Add a percentage discount to help your listing sell."}</p>
-               ${l.autoReduce?.on ? `<p>Goes down by <b>${pogs(l.autoReduce.by)}</b> every ${l.autoReduce.days === 1 ? "day" : `${l.autoReduce.days} days`} until it reaches <b>${fmt(l.autoReduce.min)}</b>. ${l.pendingOffers ? "Waiting for you to answer your offers." : `Next drop in <span class="countdown" data-ends="${esc(l.autoReduce.nextAt)}">${timeLeft(l.autoReduce.nextAt)}</span>.`} <span class="muted">Only you can see this.</span></p>` : ""}
+               ${l.autoReduce?.on ? `<p>Auto Price Drop takes another <b>${l.autoReduce.by}% off</b> every ${l.autoReduce.days === 1 ? "day" : `${l.autoReduce.days} days`}, up to <b>${l.autoReduce.max}% off</b>. ${l.pendingOffers ? "Waiting for you to answer your offers." : `Next drop in <span class="countdown" data-ends="${esc(l.autoReduce.nextAt)}">${timeLeft(l.autoReduce.nextAt)}</span>.`} <span class="muted">Only you can see this.</span></p>` : ""}
                <button class="btn" id="price-btn">Change Price</button>
                <button class="btn" id="reduce-btn">Auto Price Drop${l.autoReduce?.on ? ": On" : ""}</button>
                <button class="btn" id="discount-btn">${l.discountPercent ? "Change Discount" : "Add Discount"}</button>` : ""}
@@ -1203,7 +1204,7 @@ async function relistFlow(l) {
                 autoReduce: Boolean(l.autoReduce),
                 reduceBy: l.autoReduce?.by,
                 reduceDays: l.autoReduce?.days,
-                reduceMin: l.autoReduce?.min,
+                reduceMax: l.autoReduce?.max,
                 startPrice: l.startPrice ?? "",
                 minIncrement: l.minIncrement ?? "",
                 buyNowPrice: l.type === "auction" ? l.price ?? "" : "",
@@ -1663,48 +1664,62 @@ function priceCheckHTML(check, itemName, categoryName, offerUse) {
     return `${icon("tag", { size: 22 })}<div><b class="price-check-title">Price check</b><p>${text}</p></div>${pick ? use(pick) : ""}`;
 }
 
-/** The boxes for automatic price reduction, on the sell form and in the listing's own dialog. */
-function autoReduceFields({ by = 10, days = 7, min = "" } = {}) {
-    return `<label>Lower it by (digipogs)<input class="field" name="reduceBy" type="number" min="1" step="1" value="${esc(by)}"></label>
+/** The boxes for Auto Price Drop, on the sell form and in the listing's own dialog. */
+function autoReduceFields({ by = 5, days = 3, max = 30 } = {}) {
+    return `<label>Take off each time (%)<input class="field" name="reduceBy" type="number" min="1" max="99" step="1" value="${esc(by)}"></label>
         <label>Every<select class="field" name="reduceDays">${state.config.autoReduceDays.map((d) => `<option value="${d}"${d === days ? " selected" : ""}>${d === 1 ? "day" : `${d} days`}</option>`).join("")}</select></label>
-        <label>Never below (digipogs)<input class="field" name="reduceMin" type="number" min="1" step="1" value="${esc(min)}" placeholder="Your lowest price"></label>`;
+        <label>Biggest discount (%)<input class="field" name="reduceMax" type="number" min="1" max="99" step="1" value="${esc(max)}"></label>`;
 }
 
-/** What those boxes will do, or what's wrong with them. {ok, text} */
-function autoReducePlan(price, v) {
-    const [by, days, min] = [v.reduceBy, v.reduceDays, v.reduceMin].map(Number);
-    if (![price, by, min].every((n) => Number.isInteger(n) && n >= 1)) return { ok: false, text: "Fill in how much to lower it by and your lowest price." };
-    if (min >= price) return { ok: false, text: `Your lowest price has to be less than ${fmt(price)}.` };
-    const drops = Math.ceil((price - min) / by);
-    return { ok: true, reduce: { by, days, min }, text: `The first drop is in ${days === 1 ? "1 day" : `${days} days`}, to ${fmt(Math.max(min, price - by))}. It reaches ${fmt(min)} after ${drops === 1 ? "1 drop" : `${fmt(drops)} drops`} (${fmt(drops * days)} day${drops * days === 1 ? "" : "s"}).` };
+/**
+ * What those boxes will do, or what's wrong with them.
+ * @param {number} price - The regular price, before any discount.
+ * @param {number} discount - Percent off now.
+ * @param {Object} v - The boxes' values.
+ * @returns {{ok: boolean, text: string, reduce?: {by: number, days: number, max: number}}}
+ */
+function autoReducePlan(price, discount, v) {
+    const [by, days, max] = [v.reduceBy, v.reduceDays, v.reduceMax].map(Number);
+    if (!Number.isInteger(price) || price < 1) return { ok: false, text: "Set a price first." };
+    if (![by, max].every((n) => Number.isInteger(n) && n >= 1 && n <= 99)) return { ok: false, text: "Both percents have to be whole numbers from 1 to 99." };
+    if (max <= discount) return { ok: false, text: `It's already ${discount}% off, so the biggest discount has to be more than that.` };
+    if (max < by) return { ok: false, text: "The biggest discount can't be less than the percent you take off each time." };
+    const at = (percent) => Math.floor((price * (100 - percent)) / 100);
+    if (at(max) < 1) return { ok: false, text: "That discount would make the price less than 1 digipog." };
+    const drops = Math.ceil((max - discount) / by);
+    const first = Math.min(max, discount + by);
+    const when = (n) => `${fmt(n)} day${n === 1 ? "" : "s"}`;
+    const last = drops > 1 ? ` The lowest it gets is ${fmt(at(max))} (${max}% off), after ${when(drops * days)}.` : " That's the only drop.";
+    return { ok: true, reduce: { by, days, max }, text: `In ${when(days)} it's ${first}% off: ${fmt(at(first))} instead of ${fmt(price)}.${last}` };
 }
 
-/** Set up, change or turn off a listing's automatic price reduction. */
+/** Set up, change or turn off a listing's Auto Price Drop. */
 async function autoReduceFlow(l, run) {
     const on = l.autoReduce?.on;
     const values = {};
+    const plan = () => autoReducePlan(l.originalPrice, l.discountPercent, values);
     const choice = await dialog({
-        title: "Lower the price automatically",
+        title: "Auto Price Drop",
         left: true,
-        body: `<p>The price is <b>${pogs(l.price)}</b> now. If it doesn't sell, Fbay lowers it for you a bit at a time.</p>
-            <div class="admin-form">${autoReduceFields(l.autoReduce || { by: Math.max(1, Math.round(l.price / 10)) })}</div>
+        body: `<p>${l.discountPercent ? `It's <b>${l.discountPercent}% off</b> now (${fmt(l.price)} instead of ${fmt(l.originalPrice)}).` : `The price is <b>${pogs(l.price)}</b> now.`} If it doesn't sell, Fbay makes the discount bigger for you a bit at a time. Your regular price stays the same.</p>
+            <div class="admin-form">${autoReduceFields(l.autoReduce || { max: Math.min(99, l.discountPercent + 30) })}</div>
             <p id="reduce-plan" aria-live="polite"></p>
             <p class="muted">People watching get a notice each time. Buyers can't see that more drops are coming. It waits while you have offers to answer.</p>`,
         actions: [{ label: "Cancel", value: null }, ...(on ? [{ label: "Turn Off", value: "off", danger: true }] : []), { label: on ? "Save" : "Turn On", value: "on", primary: true }],
         onMount: (root) => {
             const read = () => {
                 root.querySelectorAll("[name]").forEach((el) => (values[el.name] = el.value));
-                root.querySelector("#reduce-plan").textContent = autoReducePlan(l.price, values).text;
+                root.querySelector("#reduce-plan").textContent = plan().text;
             };
             root.addEventListener("input", read);
             read();
         },
     });
-    if (choice === "off") return run(() => api("POST", `/listings/${l.id}/auto-reduce`, { off: true }), "The price won't go down by itself any more.");
+    if (choice === "off") return run(() => api("POST", `/listings/${l.id}/auto-reduce`, { off: true }), "Auto Price Drop is off. The discount stays as it is.");
     if (choice !== "on") return;
-    const plan = autoReducePlan(l.price, values);
-    if (!plan.ok) return errorDialog(plan.text);
-    await run(() => api("POST", `/listings/${l.id}/auto-reduce`, plan.reduce), "The price will go down automatically.");
+    const { ok, text, reduce } = plan();
+    if (!ok) return errorDialog(text);
+    await run(() => api("POST", `/listings/${l.id}/auto-reduce`, reduce), "Auto Price Drop is on.");
 }
 
 async function renderSell() {
@@ -1769,7 +1784,7 @@ async function renderSell() {
         const typeFields = {
             sale: `<label>Price (digipogs)<input class="field" name="price" type="number" min="1" value="100"></label>
                 <label class="check"><input type="checkbox" name="acceptOffers" checked> Accept offers (Best Offer)</label>
-                <label class="check full"><input type="checkbox" name="autoReduce"> Lower the price automatically until it sells</label>
+                <label class="check full"><input type="checkbox" name="autoReduce"> Add a bigger discount every few days until it sells (Auto Price Drop)</label>
                 <div class="full reduce-box" id="reduce-box" hidden><div class="form-grid">${autoReduceFields()}</div><p class="muted" id="reduce-plan" aria-live="polite"></p></div>`,
             auction: `<label>Starting bid<input class="field" name="startPrice" type="number" min="1" value="50"></label>
                 <label>Bid increment<input class="field" name="minIncrement" type="number" min="1" value="5"></label>
@@ -1805,7 +1820,7 @@ async function renderSell() {
             }
             s.prefill = null;
         }
-        const reducePlan = () => autoReducePlan(Number($("#sell-form").elements.price.value), Object.fromEntries(new FormData($("#sell-form"))));
+        const reducePlan = () => autoReducePlan(Number($("#sell-form").elements.price.value), 0, Object.fromEntries(new FormData($("#sell-form"))));
         if (s.type === "sale") {
             const drawReduce = () => {
                 $("#reduce-box").hidden = !$("#sell-form [name=autoReduce]").checked;
@@ -1888,7 +1903,7 @@ async function renderSell() {
             if (isPrivate && !allowedIds.length) return errorDialog("Add at least one user ID who can see this private listing.");
             const reduce = f.autoReduce ? reducePlan() : null;
             if (reduce && !reduce.ok) return errorDialog(reduce.text);
-            for (const name of ["reduceBy", "reduceDays", "reduceMin"]) delete f[name];
+            for (const name of ["reduceBy", "reduceDays", "reduceMax"]) delete f[name];
             const input = { ...f, autoReduce: reduce?.reduce, tags, type: s.type, itemId: it.id, acceptOffers: Boolean(f.acceptOffers), private: isPrivate, allowedIds };
             const title = f.title || (Number(f.quantity) > 1 ? `${it.name} x${f.quantity}` : it.name);
             const terms =
@@ -1900,7 +1915,7 @@ async function renderSell() {
             const result = await secureAction({
                 confirmTitle: "List this item?",
                 confirmBody: `${art(s.photos.length ? { ...it, image: s.photos[0].thumb, gif: s.photos[0].gif } : it, { qty: Number(f.quantity) })}<p>List <b>${esc(title)}</b> ${terms}?</p>
-                    ${reduce ? `<p>The price goes down by <b>${pogs(reduce.reduce.by)}</b> every ${reduce.reduce.days === 1 ? "day" : `${reduce.reduce.days} days`}, and never below <b>${pogs(reduce.reduce.min)}</b>.</p>` : ""}
+                    ${reduce ? `<p>Another <b>${reduce.reduce.by}% off</b> every ${reduce.reduce.days === 1 ? "day" : `${reduce.reduce.days} days`} until it sells, up to <b>${reduce.reduce.max}% off</b>.</p>` : ""}
                     ${isPrivate ? `<p>${privateTag()} Only you and user${allowedIds.length === 1 ? "" : "s"} <b>${esc(allowedIds.join(", "))}</b> will be able to see it.</p>` : ""}
                     <p class="muted">The item moves from your Formbar inventory to Fbay, which holds it until it sells. End the listing any time${s.type === "auction" ? " before the first bid" : ""} to get it back.</p>`,
                 pinText: "Send your item to Fbay.",
@@ -2683,6 +2698,9 @@ async function renderColorShop() {
         });
 }
 
+/** A number on the admin overview that opens its list. */
+const adminStatLink = (label, value, href, note = "Right now") => `<a class="panel admin-stat" href="${href}"><span>${label}</span><b>${adminNumber(value)}</b><small>${note}</small></a>`;
+
 async function renderAdminDashboard() {
     if (!requireLogin()) return;
     chrome({ title: "Admin Panel", back: null, right: ANNOUNCE_BUTTON });
@@ -2695,19 +2713,31 @@ async function renderAdminDashboard() {
     state.adminMetrics ||= ["newListings", "sales", "volume"];
     state.adminBarStyle ||= "rounded";
     state.adminPage ||= 1;
-    const [summary, overview] = await Promise.all([api("GET", `/admin/summary?range=${state.adminRange}`), api("GET", "/admin/overview")]);
+    const [summary, overview, reports, appeals, formhireStats] = await Promise.all([
+        api("GET", `/admin/summary?range=${state.adminRange}`),
+        api("GET", "/admin/overview"),
+        api("GET", "/admin/reports"),
+        api("GET", "/admin/appeals"),
+        formhireAdminStats(),
+    ]);
     const totals = overview.stats;
     const stat = (label, n) => `<article class="panel admin-stat"><span>${label}</span><b>${adminNumber(n)}</b><small>All time</small></article>`;
     const enabledMetrics = state.adminMetrics.filter((metric) => Object.hasOwn(ADMIN_METRICS, metric));
     const estimates = summary.estimates;
 
-    view.innerHTML = adminShell(ADMIN_TABS, "overview", `<div class="admin-page">
-        <div class="admin-intro"><div><div class="muted">Fbay operations</div><h2>Marketplace overview</h2><p class="muted">Live metrics from saved listings, payments, bids, offers, and audit events.</p></div><span class="type-chip status">Admin · #${state.user.id}</span></div>
+    view.innerHTML = adminShell("overview", `<div class="admin-page">
+        <div class="admin-intro"><div><div class="muted">Fbay and Formhire operations</div><h2>Overview</h2><p class="muted">Live numbers for both sites. Tap reports, appeals or a Formhire number to open its list.</p></div><span class="type-chip status">Admin · #${state.user.id}</span></div>
         <div class="admin-controls panel">
             <label>Time range<select class="field" id="admin-range"><option value="7" ${summary.range === 7 ? "selected" : ""}>Last 7 days</option><option value="30" ${summary.range === 30 ? "selected" : ""}>Last 30 days</option><option value="90" ${summary.range === 90 ? "selected" : ""}>Last 90 days</option><option value="365" ${summary.range === 365 ? "selected" : ""}>Last 365 days</option></select></label>
             <label>Bar appearance<select class="field" id="admin-bar-style"><option value="rounded" ${state.adminBarStyle === "rounded" ? "selected" : ""}>Rounded</option><option value="square" ${state.adminBarStyle === "square" ? "selected" : ""}>Square</option><option value="outline" ${state.adminBarStyle === "outline" ? "selected" : ""}>Outlined</option></select></label>
         </div>
 
+        <div class="admin-stat-grid">
+            ${adminStatLink("Open reports", reports.open, "#/admin/reports")}
+            ${adminStatLink("Open appeals", appeals.open, "#/admin/appeals")}
+        </div>
+
+        <div class="section-title">Fbay</div>
         <div class="admin-stat-grid">
             <article class="panel admin-stat"><span>Fbay users</span><b>${adminNumber(summary.totals.users)}</b><small>Seen in the marketplace</small></article>
             <article class="panel admin-stat"><span>Active listings</span><b>${adminNumber(summary.totals.activeListings)}</b><small>${adminNumber(summary.totals.auctions)} active auctions</small></article>
@@ -2725,8 +2755,11 @@ async function renderAdminDashboard() {
             ${totals.failedDeliveries ? stat("Failed deliveries", totals.failedDeliveries) : ""}
         </div>
 
+        <div class="section-title">Formhire</div>
+        ${formhireStats}
+
         <section class="panel admin-section">
-            <div class="admin-section-head"><div><h3>Marketplace activity</h3><p class="muted">Choose the statistics and date range shown in the chart.</p></div></div>
+            <div class="admin-section-head"><div><h3>Fbay activity</h3><p class="muted">Choose the statistics and date range shown in the chart.</p></div></div>
             <div class="admin-metric-options">${Object.entries(ADMIN_METRICS).map(([key, label]) => `<label><input type="checkbox" data-admin-metric="${key}" ${enabledMetrics.includes(key) ? "checked" : ""}> ${label}</label>`).join("")}</div>
             <div id="admin-charts">${enabledMetrics.length ? adminChartMarkup(summary, enabledMetrics, state.adminBarStyle) : `<div class="empty admin-empty">Select at least one statistic to display.</div>`}</div>
         </section>
@@ -2762,7 +2795,6 @@ async function renderAdminDashboard() {
             <div id="admin-activity-results"><div class="muted">Loading activity...</div></div>
         </section>
     </div>`);
-    bindAdminShell();
 
     $("#admin-range").onchange = async (event) => {
         state.adminRange = Number(event.target.value);
@@ -3031,12 +3063,28 @@ async function restartCodeHuntFlow() {
 /** Ban a user by ID. */
 const BAN_LENGTHS = { 1: "1 hour", 24: "1 day", 72: "3 days", 168: "1 week", 720: "30 days", 0: "Permanent (until unbanned)" };
 
-async function adminBanFlow(user, after) {
-    const current = user.ban?.expiresAt ? `<p class="muted">They already have a ban that ends ${esc(new Date(user.ban.expiresAt).toLocaleString())}. This replaces it.</p>` : "";
+/**
+ * Ban someone from both sites, or from Formhire only.
+ * @param {Object} user - {id, displayName, ban?, formhireBan?}
+ * @param {() => void} [after]
+ * @param {"fbay"|"formhire"} [from] - What the dialog starts on: Formhire for a report from there.
+ */
+async function adminBanFlow(user, after, from = user.formhireBan && !user.ban ? "formhire" : "fbay") {
+    const now = (site) => {
+        const ban = site === "formhire" ? user.formhireBan : user.ban;
+        if (!ban) return "";
+        if (ban.untilPaid) return "They're already banned from Formhire until they pay what they owe. This replaces it, so paying won't lift it any more.";
+        return `They already have ${site === "formhire" ? "a Formhire" : "a"} ban${ban.expiresAt ? ` that ends ${new Date(ban.expiresAt).toLocaleString()}` : " with no end"}. This replaces it.`;
+    };
+    const about = {
+        fbay: "They are signed out and can't use Fbay or Formhire until the ban ends or they're unbanned. Their listings are removed (items go back to them), offers withdrawn, bids dropped and unpaid sales called off. On Formhire their services are paused, orders that haven't been delivered are cancelled and their open requests are closed.",
+        formhire: "They can't use Formhire until the ban ends or they're unbanned, but they can still use Fbay and pay what they owe. Their services are paused, orders that haven't been delivered are cancelled and their open requests are closed.",
+    };
     const values = await formDialog({
         title: `Ban ${user.displayName}?`,
-        body: `${current}
-            <p>They are signed out and can't use Fbay or Formhire until the ban ends or they're unbanned. Their listings are removed (items go back to them), offers withdrawn, bids dropped and unpaid sales called off. On Formhire their services are paused, orders that haven't been delivered are cancelled and their open requests are closed.</p>
+        body: `<label>Ban from<select class="field" name="site"><option value="fbay">Fbay and Formhire</option><option value="formhire"${from === "formhire" ? " selected" : ""}>Formhire only</option></select></label>
+            <p class="muted" id="ban-now"></p>
+            <p id="ban-about"></p>
             <label>How long<select class="field" name="hours">${Object.entries(BAN_LENGTHS)
                 .sort(([a], [b]) => (Number(a) || Infinity) - (Number(b) || Infinity))
                 .map(([h, label]) => `<option value="${h}"${h === "24" ? " selected" : ""}>${label}</option>`)
@@ -3044,12 +3092,19 @@ async function adminBanFlow(user, after) {
             <label>Reason (shown to them)<input class="field" name="reason" maxlength="200" placeholder="Optional"></label>`,
         ok: "Ban",
         danger: true,
+        onChange: (v, root) => {
+            root.querySelector("#ban-now").textContent = now(v.site);
+            root.querySelector("#ban-about").textContent = about[v.site];
+        },
     });
     if (!values) return;
+    const formhire = values.site === "formhire";
     try {
-        const r = await api("POST", `/admin/users/${user.id}/ban`, { reason: values.reason, hours: Number(values.hours) || null });
+        const r = await api("POST", `/admin/users/${user.id}/${formhire ? "formhire-ban" : "ban"}`, { reason: values.reason, hours: Number(values.hours) || null });
+        const until = r.expiresAt ? `until ${new Date(r.expiresAt).toLocaleString()}` : "until unbanned";
         sfx.play("reverb");
-        toast("User banned", `${user.displayName} is banned${r.expiresAt ? ` until ${new Date(r.expiresAt).toLocaleString()}` : " until unbanned"}. ${r.removedListings} listing${r.removedListings === 1 ? "" : "s"} removed, ${r.withdrawnOffers} offer${r.withdrawnOffers === 1 ? "" : "s"} withdrawn.`, { sound: false });
+        if (formhire) toast("Banned from Formhire", `${user.displayName} is banned from Formhire ${until}.`, { sound: false });
+        else toast("User banned", `${user.displayName} is banned ${until}. ${r.removedListings} listing${r.removedListings === 1 ? "" : "s"} removed, ${r.withdrawnOffers} offer${r.withdrawnOffers === 1 ? "" : "s"} withdrawn.`, { sound: false });
         after?.();
     } catch (err) {
         errorDialog(err);
@@ -3068,9 +3123,27 @@ async function adminUnbanFlow(user, after) {
     }
 }
 
+/** Lift a Formhire-only ban. */
+async function adminFormhireUnbanFlow(user, after) {
+    if (!(await confirm(`Unban ${user.displayName} from Formhire?`, "<p>They will be able to use Formhire again.</p>", "Unban", "Cancel"))) return;
+    try {
+        await api("POST", `/admin/users/${user.id}/formhire-unban`);
+        sfx.play("reverb");
+        toast("Unbanned from Formhire", user.displayName, { sound: false });
+        after?.();
+    } catch (err) {
+        errorDialog(err);
+    }
+}
+
+/** Someone's name on the admin panel, linking to their profile on the site it's about. */
+const adminUserLink = (u, site) => `<a href="#/${site === "formhire" ? "formhire/" : ""}user/${u.id}"><b>${esc(u.displayName)}</b></a>`;
+const SITE_LABELS = { fbay: "Fbay", formhire: "Formhire" };
+const siteTag = (site) => `<span class="type-chip">${SITE_LABELS[site]}</span>`;
+
 /** One line about a ban: who gave it, when, until when, and why. */
 function banLine(ban, where) {
-    return `<div class="muted" style="font-size:13px">Banned from ${where} by ${esc(ban.by.displayName)} ${ago(ban.createdAt)}${ban.expiresAt ? `, until ${esc(new Date(ban.expiresAt).toLocaleString())}` : ""}${ban.reason ? `: “${esc(ban.reason)}”` : ""}</div>`;
+    return `<div class="muted" style="font-size:13px">Banned from ${where} by ${esc(ban.by.displayName)} ${ago(ban.createdAt)}${ban.untilPaid ? ", until they pay what they owe" : ban.expiresAt ? `, until ${esc(new Date(ban.expiresAt).toLocaleString())}` : ""}${ban.reason ? `: “${esc(ban.reason)}”` : ""}</div>`;
 }
 
 /**
@@ -3081,12 +3154,13 @@ function adminUserRow(u) {
     const tags = [
         u.isAdmin ? `<span class="status-pill admin">admin</span>` : "",
         u.ban ? `<span class="status-pill banned">banned</span>` : "",
-        u.formhireBan ? `<a class="status-pill banned" href="#/formhire/admin/users" title="Managed on Formhire's admin panel">banned from Formhire</a>` : "",
+        u.formhireBan ? `<span class="status-pill banned">banned from Formhire</span>` : "",
     ].join(" ");
     let action = "";
     if (!(u.isEscrow || u.isProtected || u.id === state.user.id)) {
         if (u.ban) action += `<button class="btn small" data-unban="${u.id}">Unban</button>`;
-        if (!u.ban || u.ban.expiresAt) action += `<button class="btn small danger" data-ban="${u.id}"${u.ban ? ` title="Change how long the ban lasts"` : ""}>${u.ban ? "Change Ban" : "Ban"}</button>`;
+        if (u.formhireBan) action += `<button class="btn small" data-formhire-unban="${u.id}">${u.ban ? "Unban from Formhire" : "Unban"}</button>`;
+        if (!u.ban || u.ban.expiresAt) action += `<button class="btn small danger" data-ban="${u.id}"${u.ban || u.formhireBan ? ` title="Change the ban"` : ""}>${u.ban || u.formhireBan ? "Change Ban" : "Ban"}</button>`;
     }
     return `<tr><td class="muted">#${u.id}</td><td><a href="#/user/${u.id}"><b>${esc(u.displayName)}</b></a> ${tags}
         ${u.ban ? banLine(u.ban, "Fbay and Formhire") : ""}${u.formhireBan ? banLine(u.formhireBan, "Formhire") : ""}</td>
@@ -3120,7 +3194,7 @@ function bindAdminsSection(admins, after) {
         ($("#add-admin").onclick = async () => {
             const v = await formDialog({
                 title: "Add an admin",
-                body: `<p>They can open this admin panel and Formhire's, and use every admin tool: bans, refunds, removing listings, ads, appeals and backups. Only owners can add or remove admins.</p>
+                body: `<p>They can open this admin panel and use every admin tool for Fbay and Formhire: bans, refunds, removing listings, ads, appeals and backups. Only owners can add or remove admins.</p>
                     <label>Formbar user ID<input class="field" name="id" type="number" min="1" step="1" required></label>`,
                 ok: "Make Admin",
             });
@@ -3157,30 +3231,26 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
     if (!requireLogin()) return;
     if (!state.user.admin) {
         chrome({ title: "Admin", back: "#/" });
-        view.innerHTML = `<div class="empty"><span class="ico">${icon("shield", { size: 44 })}</span>Only Fbay admins can open this page.</div>`;
+        view.innerHTML = `<div class="empty"><span class="ico">${icon("shield", { size: 44 })}</span>Only admins can open this page.</div>`;
         return;
     }
-    const tabs = ADMIN_TABS;
-    if (!tabs[tab]) tab = "overview";
+    if (!ADMIN_TAB_GROUPS.some(([, tabs]) => Object.hasOwn(tabs, tab))) tab = "overview";
     if (tab === "overview") return renderAdminDashboard();
     const reload = () => renderAdmin(tab, params);
+    const show = (body) => (view.innerHTML = adminShell(tab, body));
     chrome({ title: "Admin Panel", back: null, right: ANNOUNCE_BUTTON });
     if (tab === "appeals") {
-        // Appeals of Fbay bans (Formhire bans are appealed on Formhire's panel). See public/js/appeals.js.
+        // Appeals of Fbay and Formhire bans. See public/js/appeals.js.
         return drawAdminAppeals({
-            site: "fbay",
             params,
             api,
             formDialog,
-            hashBase: "#/admin/appeals",
-            userLink: (u) => `<a href="#/user/${u.id}"><b>${esc(u.displayName)}</b></a>`,
+            userLink: adminUserLink,
             reload,
-            show: (body) => {
-                view.innerHTML = adminShell(tabs, tab, body);
-                bindAdminShell();
-            },
+            show,
         });
     }
+    if (Object.hasOwn(FORMHIRE_ADMIN_TABS, tab)) return drawFormhireAdminTab(tab, params, { show, reload });
     let body = "";
 
     if (tab === "listings") {
@@ -3212,7 +3282,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                     : `<div class="empty">No listings match.</div>`
             }`;
         const go = (changes) => (location.hash = `#/admin/listings?${new URLSearchParams({ search, status, page: 1, ...changes })}`);
-        view.innerHTML = adminShell(tabs, tab, body);
+        view.innerHTML = adminShell(tab, body);
         $("#admin-search").onsubmit = (e) => {
             e.preventDefault();
             const f = new FormData(e.target);
@@ -3223,7 +3293,6 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
         const find = (id) => data.listings.find((l) => l.id === Number(id));
         view.querySelectorAll("[data-remove]").forEach((b) => (b.onclick = () => adminRemoveFlow(find(b.dataset.remove), reload)));
         view.querySelectorAll("[data-refund]").forEach((b) => (b.onclick = () => adminRefundFlow(find(b.dataset.refund), reload)));
-        bindAdminShell();
     } else if (tab === "refunds") {
         const status = params.get("status") === "all" ? "all" : "pending";
         const data = await api("GET", `/admin/refund-requests?${new URLSearchParams({ status })}`);
@@ -3243,12 +3312,11 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                           .join("")}</table>`
                     : `<div class="empty">${status === "pending" ? "No refund requests are waiting." : "Nobody has asked for a refund yet."}</div>`
             }`;
-        view.innerHTML = adminShell(tabs, tab, body);
+        view.innerHTML = adminShell(tab, body);
         $("#admin-search [name=status]").onchange = (e) => (location.hash = `#/admin/refunds?${new URLSearchParams({ status: e.target.value })}`);
         const find = (id) => data.requests.find((r) => r.id === Number(id));
         view.querySelectorAll("[data-refund-req]").forEach((b) => (b.onclick = () => adminRefundFlow(find(b.dataset.refundReq).listing, reload)));
         view.querySelectorAll("[data-decline-req]").forEach((b) => (b.onclick = () => adminDeclineRefundFlow(find(b.dataset.declineReq), reload)));
-        bindAdminShell();
     } else if (tab === "ads") {
         const status = ADMIN_AD_FILTERS[params.get("status")] ? params.get("status") : "pending";
         const data = await api("GET", `/admin/ads?${new URLSearchParams({ status })}`);
@@ -3272,7 +3340,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                           .join("")
                     : `<div class="empty">${status === "pending" ? "No ads are waiting for approval." : "No ads here."}</div>`
             }`;
-        view.innerHTML = adminShell(tabs, tab, body);
+        view.innerHTML = adminShell(tab, body);
         $("#admin-search [name=status]").onchange = (e) => (location.hash = `#/admin/ads?${new URLSearchParams({ status: e.target.value })}`);
         const adAction = async (path, values, done) => {
             try {
@@ -3294,19 +3362,20 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
             );
         withReason("data-decline-ad", "decline", "Decline this ad?", "Decline", "Ad declined. What its owner paid isn't refunded automatically.");
         withReason("data-stop-ad", "stop", "Stop this ad?", "Stop Ad", "Ad stopped. Fbay doesn't refund it automatically.");
-        bindAdminShell();
     } else if (tab === "reports") {
         // Reports people sent, and what the message filter caught (see lib/moderation.js).
         const status = params.get("status") === "all" ? "all" : "open";
-        const data = await api("GET", `/admin/reports?${new URLSearchParams({ status, site: "fbay" })}`);
+        const site = SITE_LABELS[params.get("site")] ? params.get("site") : "";
+        const data = await api("GET", `/admin/reports?${new URLSearchParams({ status, site })}`);
         body = `<form class="filters" id="admin-search">
                 <select class="field" name="status"><option value="open"${status === "open" ? " selected" : ""}>Open reports (${data.open})</option><option value="all"${status === "all" ? " selected" : ""}>All reports</option></select>
+                <select class="field" name="site"><option value="">Fbay and Formhire</option>${Object.entries(SITE_LABELS).map(([k, v]) => `<option value="${k}"${k === site ? " selected" : ""}>${v} only</option>`).join("")}</select>
             </form>
             ${
                 data.reports.length
                     ? `<table class="simple admin-table"><tr><th>Reported</th><th>Why</th><th>By</th><th>Status</th><th></th></tr>${data.reports
                           .map(
-                              (r) => `<tr><td><a href="#/user/${r.user.id}"><b>${esc(r.user.displayName)}</b></a><div class="muted" style="font-size:12px">${r.user.reports} report${r.user.reports === 1 ? "" : "s"} in all${r.user.ban ? " · banned" : ""}</div></td>
+                              (r) => `<tr><td>${adminUserLink(r.user, r.site)} ${siteTag(r.site)}<div class="muted" style="font-size:12px">${r.user.reports} report${r.user.reports === 1 ? "" : "s"} in all${r.user.ban ? " · banned" : r.user.formhireBan ? " · banned from Formhire" : ""}</div></td>
                             <td><b>${esc(r.reason)}</b>${r.details ? `<div>${esc(r.details)}</div>` : ""}<div class="muted" style="font-size:12px">${esc(r.place)}${r.place ? " · " : ""}${ago(r.createdAt)}</div></td>
                             <td>${esc(r.reporter.displayName)}</td><td><span class="status-pill ${r.status === "open" ? "pending" : "done"}">${r.status}</span></td>
                             <td class="actions-cell">${r.status === "open" ? `<button class="btn small danger" data-ban-report="${r.id}">Ban</button><button class="btn small" data-close-report="${r.id}">Close</button>` : ""}</td></tr>`
@@ -3319,14 +3388,14 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                 data.flags.length
                     ? `<table class="simple admin-table"><tr><th>Who</th><th>What they wrote</th><th>Where</th><th></th></tr>${data.flags
                           .map(
-                              (f) => `<tr><td><a href="#/user/${f.user.id}"><b>${esc(f.user.displayName)}</b></a><div class="muted" style="font-size:12px">${ago(f.createdAt)}</div></td>
+                              (f) => `<tr><td>${adminUserLink(f.user, f.site)} ${siteTag(f.site)}<div class="muted" style="font-size:12px">${ago(f.createdAt)}</div></td>
                             <td><span class="muted">[${esc(f.kind)}]</span> ${esc(f.text)}</td><td>${esc(f.place)}</td><td>${f.banned ? `<span class="status-pill failed">banned 2h</span>` : `<span class="status-pill">blocked</span>`}</td></tr>`
                           )
                           .join("")}</table>`
                     : `<div class="empty">Nothing caught yet.</div>`
             }`;
-        view.innerHTML = adminShell(tabs, tab, body);
-        $("#admin-search [name=status]").onchange = (e) => (location.hash = `#/admin/reports?status=${e.target.value}`);
+        view.innerHTML = adminShell(tab, body);
+        $("#admin-search").onchange = (e) => (location.hash = `#/admin/reports?${new URLSearchParams(new FormData(e.currentTarget))}`);
         const find = (id) => data.reports.find((r) => r.id === Number(id));
         view.querySelectorAll("[data-close-report]").forEach(
             (b) =>
@@ -3343,13 +3412,16 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
             (b) =>
                 (b.onclick = () => {
                     const r = find(b.dataset.banReport);
-                    adminBanFlow({ ...r.user }, async () => {
-                        await api("POST", `/admin/reports/${r.id}/close`).catch(() => {});
-                        reload();
-                    });
+                    adminBanFlow(
+                        r.user,
+                        async () => {
+                            await api("POST", `/admin/reports/${r.id}/close`).catch(() => {});
+                            reload();
+                        },
+                        r.site
+                    );
                 })
         );
-        bindAdminShell();
     } else if (tab === "users") {
         const search = params.get("search") || "";
         const data = await api("GET", `/admin/users?${new URLSearchParams({ search })}`);
@@ -3358,11 +3430,12 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                 <button class="btn" type="submit">${icon("search", { size: 20 })} Search</button>
                 <button class="btn danger" type="button" id="ban-by-id">Ban by ID</button>
             </form>
+            <p class="muted" style="font-size:14px">A ban can cover both sites or Formhire only. You pick when you tap Ban.</p>
             ${adminsSection(data.admins || [])}
             ${data.banned.length ? `<div class="section-title">Banned</div><table class="simple admin-table">${data.banned.map(adminUserRow).join("")}</table>` : ""}
             <div class="section-title">${search ? "Matching users" : "Users"}</div>
             ${data.users.length ? `<table class="simple admin-table">${data.users.map(adminUserRow).join("")}</table>` : `<div class="empty">No users match.</div>`}`;
-        view.innerHTML = adminShell(tabs, tab, body);
+        view.innerHTML = adminShell(tab, body);
         $("#admin-search").onsubmit = (e) => {
             e.preventDefault();
             location.hash = `#/admin/users?${new URLSearchParams({ search: String(new FormData(e.target).get("search")).trim() })}`;
@@ -3370,6 +3443,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
         const all = [...data.banned, ...data.users];
         view.querySelectorAll("[data-ban]").forEach((b) => (b.onclick = () => adminBanFlow(all.find((u) => u.id === Number(b.dataset.ban)), reload)));
         view.querySelectorAll("[data-unban]").forEach((b) => (b.onclick = () => adminUnbanFlow(all.find((u) => u.id === Number(b.dataset.unban)), reload)));
+        view.querySelectorAll("[data-formhire-unban]").forEach((b) => (b.onclick = () => adminFormhireUnbanFlow(all.find((u) => u.id === Number(b.dataset.formhireUnban)), reload)));
         bindAdminsSection(data.admins || [], reload);
         $("#ban-by-id").onclick = async () => {
             const v = await formDialog({ title: "Ban by user ID", body: `<label>Formbar user ID<input class="field" name="id" type="number" min="1" step="1"></label>`, ok: "Next" });
@@ -3378,10 +3452,9 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
             if (!Number.isInteger(id) || id < 1) return errorDialog("Enter a Formbar user ID.");
             adminBanFlow(all.find((u) => u.id === id) || { id, displayName: `User #${id}` }, reload);
         };
-        bindAdminShell();
     } else if (tab === "data") {
         const hunt = await api("GET", "/admin/code-hunt").catch(() => null);
-        view.innerHTML = adminShell(tabs, tab, `<div class="admin-page">
+        view.innerHTML = adminShell(tab, `<div class="admin-page">
             <div class="panel"><h3>Download a backup</h3>
                 <p>Save everything on this server (listings, bids, offers, deliveries, feedback, bans and more) as one Fbay data file. Fbay also saves this automatically every minute next to its database.</p>
                 <a class="btn primary" href="/api/admin/export" download>${icon("box", { size: 20 })} Download Data</a>
@@ -3394,7 +3467,6 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
             </div>
             ${codeHuntPanel(hunt)}
         </div>`);
-        bindAdminShell();
         $("#code-hunt-restart") && ($("#code-hunt-restart").onclick = () => restartCodeHuntFlow());
         $("#import-file").onchange = async (e) => {
             const file = e.target.files?.[0];
@@ -3435,18 +3507,18 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
     }
 }
 
-const ADMIN_TABS = { overview: "Overview", listings: "Listings", refunds: "Refund Requests", ads: "Ads", reports: "Reports", appeals: "Appeals", users: "Users", data: "Backup & Restore" };
+/** One admin panel for both sites: what they share, then what only one of them has. */
+const ADMIN_TAB_GROUPS = [
+    ["Fbay and Formhire", { overview: ["Overview"], reports: ["Reports"], appeals: ["Appeals"], users: ["Users"], data: ["Backup & Restore"] }],
+    ["Fbay", { listings: ["Listings"], refunds: ["Refund Requests"], ads: ["Ads"] }],
+    ["Formhire", FORMHIRE_ADMIN_TABS],
+];
 const ADMIN_AD_FILTERS = { pending: "Waiting for approval", approved: "Approved, not paid", live: "Running", all: "All ads" };
 const REFUND_REQUEST_STATUSES = { pending: "Waiting", approved: "Refunded", declined: "Declined" };
 
-function adminShell(tabs, tab, body) {
-    return `<div class="filters"><div class="tabs">${Object.entries(tabs)
-        .map(([k, v]) => `<button class="tab${k === tab ? " active" : ""}" data-admin-tab="${k}">${v}</button>`)
-        .join("")}</div></div>${body}`;
-}
-
-function bindAdminShell() {
-    view.querySelectorAll("[data-admin-tab]").forEach((b) => (b.onclick = () => (location.hash = `#/admin/${b.dataset.adminTab}`)));
+/** The admin panel's tabs with a tab's page under them. */
+function adminShell(tab, body) {
+    return `<div class="admin-tabs">${groupedTabs(ADMIN_TAB_GROUPS, tab, (k) => `#/admin/${k}`)}</div><div class="admin-body">${body}</div>`;
 }
 
 /* Router */
@@ -3459,9 +3531,12 @@ async function render() {
     $("#drawer").classList.add("hidden");
     sfx.setMusicTrack(trackForHash());
     const publicRoutes = ["", "shop", "listing", "user", "login", "settings", "colors", "help", "formhire"];
-    // Formhire pages are yellow with their own logo; the login and settings pages keep the side you came from.
+    // Formhire pages are yellow with their own logo; the login, settings and
+    // admin pages (shared by both) keep the side you came from.
+    // Formhire used to have its own admin panel: old links open the same tab of the shared one.
+    if (parts[0] === "formhire" && parts[1] === "admin") return location.replace(`#/admin${parts[2] ? `/${parts[2]}` : ""}${query ? `?${query}` : ""}`);
     if (parts[0] === "formhire") setSite("formhire");
-    else if (!["login", "settings"].includes(parts[0])) setSite("fbay");
+    else if (!["login", "settings", "admin"].includes(parts[0])) setSite("fbay");
     if (!state.user && !publicRoutes.includes(parts[0] || "")) return requireLogin();
     try {
         if (!parts.length) await renderHome();
@@ -4416,7 +4491,7 @@ const loader = {
     },
 };
 
-setupFormhire({ api, chrome, state, view, requireLogin, refreshMe, loadDesigns, mountDesignPicker, MascotRig, pickListingImage, photoCredit, formDialog, adminNumber });
+setupFormhire({ api, chrome, state, view, requireLogin, refreshMe, loadDesigns, mountDesignPicker, MascotRig, pickListingImage, photoCredit, formDialog, adminStatLink });
 drawSiteSwitch();
 
 async function boot() {

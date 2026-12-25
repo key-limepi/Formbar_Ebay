@@ -21,31 +21,32 @@ async function setup(input = {}) {
     return { db, market, l, user, pass };
 }
 
-const auto = { by: 30, days: 3, min: 50 };
+const auto = { by: 10, days: 3, max: 25 };
 
-test("the price goes down each time, stops at the lowest price, and tells watchers", async () => {
+test("the discount grows each time, stops at the biggest one, and the regular price never changes", async () => {
     const { db, market, l, user, pass } = await setup({ autoReduce: auto });
-    assert.deepEqual([l.autoReduce.on, l.autoReduce.by, l.autoReduce.min], [true, 30, 50]);
+    assert.deepEqual([l.autoReduce.on, l.autoReduce.by, l.autoReduce.max], [true, 10, 25]);
     market.setWatch(user(3), l.id, true);
     await market.reducePrices();
-    assert.equal(market.detail(l.id, 2).price, 100); // not due yet
+    assert.equal(market.detail(l.id, 2).discountPercent, 0); // not due yet
     let now = await pass(); // long overdue still means one drop
-    assert.equal(now.price, 70);
+    assert.deepEqual([now.discountPercent, now.price, now.originalPrice], [10, 90, 100]);
     const wait = new Date(now.autoReduce.nextAt) - Date.now();
     assert.ok(wait > 2.9 * 86400_000 && wait <= 3 * 86400_000);
+    await pass();
     now = await pass();
-    assert.equal(now.price, 50); // not 40
+    assert.deepEqual([now.discountPercent, now.price, now.originalPrice], [25, 75, 100]); // not 30%
     assert.equal(now.autoReduce.on, false);
-    assert.equal((await pass()).price, 50);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE type = 'price_reduced' AND user_id = 2").get().n, 2);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE type = 'price_drop' AND user_id = 3").get().n, 2);
+    assert.equal((await pass()).price, 75);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE type = 'price_reduced' AND user_id = 2").get().n, 3);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE type = 'price_drop' AND user_id = 3").get().n, 3);
 });
 
 test("buyers can't see that more drops are coming", async () => {
     const { market, l } = await setup({ autoReduce: auto });
     assert.equal(market.detail(l.id, 3).autoReduce, null);
     assert.equal(market.detail(l.id, null).autoReduce, null);
-    assert.ok(!JSON.stringify(market.browse({}, 3)).includes('"min":50'));
+    assert.ok(!JSON.stringify(market.browse({}, 3)).includes('"max":25'));
 });
 
 test("it waits while an offer needs an answer", async () => {
@@ -53,22 +54,38 @@ test("it waits while an offer needs an answer", async () => {
     await market.makeOffer(user(3), l.id, { pogs: 60, pin: "1234" });
     assert.equal((await pass()).price, 100);
     db.prepare("UPDATE offers SET status = 'rejected'").run();
-    assert.equal((await pass()).price, 70);
+    assert.equal((await pass()).price, 90);
 });
 
-test("with a discount, the lowest price is still what buyers pay", async () => {
-    const { market, l, user, pass } = await setup({ autoReduce: { by: 40, days: 1, min: 45 } });
-    await market.setDiscount(user(2), l.id, 20); // buyers pay 80
+test("it adds to the seller's own discount, and never takes a bigger one away", async () => {
+    const { market, l, user, pass } = await setup({ autoReduce: auto });
+    await market.setDiscount(user(2), l.id, 12);
+    assert.equal((await pass()).discountPercent, 22);
+    await market.setDiscount(user(2), l.id, 60);
     const now = await pass();
-    assert.ok(now.price >= 45 && now.price <= 48, String(now.price));
-    assert.ok((await pass()).price >= 45);
+    assert.deepEqual([now.discountPercent, now.autoReduce.on], [60, false]);
+    await assert.rejects(market.setAutoReduce(user(2), l.id, auto), /already 60% off/);
+});
+
+test("a price too small to discount is left alone", async () => {
+    const { market, l, user, pass } = await setup({ autoReduce: { by: 60, days: 1, max: 60 } });
+    await market.setPrice(user(2), l.id, 2);
+    const now = await pass();
+    assert.deepEqual([now.price, now.discountPercent, now.autoReduce.on], [2, 0, false]);
+});
+
+test("drops set up as digipog amounts before this change don't run", async () => {
+    const { db, market, l, pass } = await setup();
+    db.prepare("UPDATE listings SET reduce_by = 30, reduce_days = 3, reduce_next_at = '2020-01-01' WHERE id = ?").run(l.id);
+    assert.equal((await pass()).price, 100);
+    assert.equal(market.detail(l.id, 2).autoReduce, null);
 });
 
 test("only the seller can set it, with sensible numbers, on Buy It Now listings", async () => {
     const { market, l, user, pass } = await setup();
     assert.equal(l.autoReduce, null);
     await assert.rejects(market.setAutoReduce(user(3), l.id, auto), /Only the seller/);
-    for (const bad of [{ ...auto, min: 100 }, { ...auto, by: 0 }, { ...auto, days: 2 }, { ...auto, by: 1.5 }, {}]) await assert.rejects(market.setAutoReduce(user(2), l.id, bad));
+    for (const bad of [{ ...auto, max: 100 }, { ...auto, max: 5 }, { ...auto, by: 0 }, { ...auto, days: 2 }, { ...auto, by: 1.5 }, {}]) await assert.rejects(market.setAutoReduce(user(2), l.id, bad));
     assert.equal((await market.setAutoReduce(user(2), l.id, auto)).autoReduce.on, true);
     assert.equal((await market.setAutoReduce(user(2), l.id, null)).autoReduce, null);
     assert.equal((await pass()).price, 100);

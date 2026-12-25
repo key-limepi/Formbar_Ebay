@@ -229,7 +229,7 @@ async function main() {
         }
     }, 30_000).unref?.();
     // Sellers' automatic price reductions.
-    setInterval(() => market.reducePrices().catch((err) => console.error("[fbay] price reductions failed", err)), 60_000).unref?.();
+    setInterval(() => market.reducePrices().catch((err) => console.error("[fbay] auto price drops failed", err)), 60_000).unref?.();
     setInterval(() => market.processPayouts().catch((err) => console.error("[fbay] payouts failed", err)), 5000);
     market.processPayouts().catch((err) => console.error("[fbay] payouts failed", err));
     setInterval(() => {

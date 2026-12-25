@@ -187,7 +187,7 @@ const MENUS = [
                 ${h("When it's your listing")}
                 ${buttons([
                     [btn("Change Price"), "Change Price", "Sets a new Buy It Now price. Answer any waiting offers first."],
-                    [btn("Auto Price Drop"), "Auto Price Drop", "Lowers the price by an amount you pick every few days, and stops at your lowest price."],
+                    [btn("Auto Price Drop"), "Auto Price Drop", "Makes the discount bigger every few days until it sells, up to the biggest discount you pick."],
                     [btn("Add Discount"), "Add Discount", "Takes a percentage off and shows the old price crossed out."],
                     [btn("Add Tags"), "Add Tags", "Adds up to 3 labels so buyers can find it."],
                     [btn("Promote Listing"), "Promote Listing", "Pays to show it at the top of the Shop."],
@@ -343,13 +343,13 @@ const MENUS = [
                         "Not selling? Lower the price or add a discount. Everyone watching gets a notice, and it shows a <b>Price dropped</b> label for 3 days.",
                         "Open <b>More Details</b> on your listing to see how many people viewed it and are watching.",
                     ])}
-                    ${h("Lower the price automatically")}
+                    ${h("Auto Price Drop")}
                     ${steps([
-                        ["Turn it on", "Tick <b>Lower the price automatically</b> when you list, or tap <b>Auto Price Drop</b> on your listing later. It's for Buy It Now listings.", btn("Auto Price Drop")],
-                        ["Pick how much and how often", "For example, 10 digipogs every 3 days."],
-                        ["Pick your lowest price", "The price never goes below it. It's the price buyers pay, so think about the fees too."],
+                        ["Turn it on", "Tick <b>Auto Price Drop</b> when you list, or tap it on your listing later. It's for Buy It Now listings.", btn("Auto Price Drop")],
+                        ["Pick how much and how often", "For example, another 5% off every 3 days."],
+                        ["Pick the biggest discount", "It stops there. The form shows the lowest price that gives you, so think about the fees too."],
                     ])}
-                    <p>Watchers get a notice each time, but buyers can't see that more drops are coming. It waits while you have offers to answer, and you can turn it off any time.</p>
+                    <p>Your regular price stays the same and shows crossed out next to the new one. Watchers get a notice each time, but buyers can't see that more drops are coming. It waits while you have offers to answer, and you can turn it off any time.</p>
                     ${h("When it sells")}
                     ${list([
                         "<b>Buy It Now:</b> you're paid right away and Fbay delivers the item. You don't have to do anything.",
@@ -390,7 +390,7 @@ const MENUS = [
                         "<b>Always add a picture.</b> A listing with a cover picture stands out from a plain one.",
                         "<b>Put what people search for in the title.</b> Search looks at your title and description.",
                         "<b>Sell bundles.</b> Several cheap items in one listing can be easier to sell than one at a time. Use the Bundle or Bulk Deal tag.",
-                        "<b>Start a bit high and use Auto Price Drop.</b> Someone who really wants it may pay full price, and if not, it comes down by itself.",
+                        "<b>Start a bit high and use Auto Price Drop.</b> Someone who really wants it may pay full price, and if not, the discount grows by itself.",
                         "<b>List when people are online.</b> New listings show on the home page under Just Listed, but only the newest 4.",
                     ])}
                     ${h("Get to the top of the Shop for free")}

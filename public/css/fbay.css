@@ -5690,7 +5690,18 @@ a.admin-stat { color: inherit; text-decoration: none; }
     .help-topic { font-size: 16px; }
 }
 
-/* Automatic price reduction on the sell form */
+/* Auto Price Drop on the sell form */
 .reduce-box { padding: 14px 16px; border: 2px solid var(--wii-edge); border-radius: 12px; }
 .reduce-box[hidden] { display: none; }
 .reduce-box p { margin: 10px 0 0; }
+
+/* Admin panel */
+.admin-tabs { margin-bottom: 16px; }
+@media (max-width: 700px) {
+    .admin-tabs .tabs { flex-wrap: wrap; border-radius: 26px; }
+    .admin-body { overflow-x: auto; }
+    /* The announcement buttons go under the title, not beside it. */
+    .pagehead:has(#admin-announce-btn) { flex-wrap: wrap; }
+    .pagehead:has(#admin-announce-btn) .page-title { flex-basis: 100%; }
+    .pagehead:has(#admin-announce-btn) .right { flex: 0 1 auto; flex-wrap: wrap; }
+}

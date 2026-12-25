@@ -5,7 +5,7 @@ import * as sfx from "./sfx.js";
 import { appealBox } from "./appeals.js";
 import { rulesAgreed } from "./rules.js";
 import { paintShowcase } from "./colors.js";
-import { setupFormhireAdmin, renderFormhireAdmin } from "./formhire-admin.js";
+import { setupFormhireAdmin } from "./formhire-admin.js";
 import { fileGallery, mountFilePicker } from "./formhire-files.js";
 import { setupRequests, renderRequests, renderRequestForm, renderRequest, requestCard, myRequestsBody } from "./formhire-requests.js";
 import { esc, reviewList, profileHeader, dashHeader, groupedTabs, section, safeHref, fmt, pogs, ago, timeLeft, icon, avatar, art, feedbackBadge, starRating, starPicker, bindStarPickers, toast, dialog, confirm, errorDialog, pinPad, progress } from "./ui.js";
@@ -34,7 +34,7 @@ export const FORMHIRE_NAV = [
     { href: "#/formhire/new", label: "Offer a Service", match: ["new", "edit"], signedIn: true },
     { href: "#/formhire/orders", label: "My Formhire", match: ["orders", "order"], signedIn: true },
     { href: "#/formhire/colors", label: "Color Shop", match: ["colors"] },
-    { href: "#/formhire/admin", label: "Admin", match: ["admin"], admin: true },
+    { href: "#/admin", label: "Admin", match: ["admin"], admin: true },
 ];
 
 /**
@@ -117,10 +117,8 @@ export function drawSiteSwitch() {
     const btn = (key, href, label, src) =>
         `<a class="site-logo ${key}${site === key ? " current" : ""}" href="${site === key ? (key === "fbay" ? "#/" : "#/formhire") : href}" data-sfx="${site === key ? "homeClose" : "select"}"
             title="${site === key ? `${label} home` : `Switch to ${label}`}"${site === key ? ' aria-current="true"' : ""}><img src="${src}" alt="${label}">${key === "formhire" ? BETA_BADGE : ""}</a>`;
-    // On an admin panel, the switch goes to the other site's admin panel.
-    const hash = location.hash || "#/";
-    const toFbay = hash.startsWith("#/formhire/admin") ? "#/admin" : fbayBack.startsWith("#/formhire") ? "#/" : fbayBack;
-    const toFormhire = hash.startsWith("#/admin") ? "#/formhire/admin" : formhireBack.startsWith("#/formhire") ? formhireBack : "#/formhire";
+    const toFbay = fbayBack.startsWith("#/formhire") ? "#/" : fbayBack;
+    const toFormhire = formhireBack.startsWith("#/formhire") ? formhireBack : "#/formhire";
     $("#site-switch").innerHTML = btn("fbay", toFbay, "Fbay", "/img/fbay-logo.svg") + btn("formhire", toFormhire, "Formhire", "/img/formhire-logo.svg");
 }
 
@@ -300,7 +298,6 @@ async function drawPage(parts, params) {
     if (page === "order") return renderOrder(Number(parts[1]));
     if (page === "requests") return parts[1] === "new" ? renderRequestForm() : renderRequests(params);
     if (page === "request") return renderRequest(Number(parts[1]));
-    if (page === "admin") return renderFormhireAdmin(parts[1], params);
     if (page === "user") return renderSeller(Number(parts[1]));
     throw Object.assign(new Error("There's no Formhire page at this address."), { status: 404 });
 }
