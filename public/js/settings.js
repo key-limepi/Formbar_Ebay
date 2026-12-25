@@ -9,11 +9,10 @@ const STORAGE_KEY = "fbay.settings";
  * @property {number} musicVolume - 0 to 100.
  * @property {boolean} sfx - Sound effects on or off.
  * @property {number} sfxVolume - 0 to 100.
- * @property {"list"|"grid"} listingView - How listings show in the Shop and on Fbay profiles.
  */
 
 /** @type {Settings} */
-const DEFAULTS = { theme: "light", music: true, musicVolume: 50, sfx: true, sfxVolume: 50, listingView: "list" };
+const DEFAULTS = { theme: "light", music: true, musicVolume: 50, sfx: true, sfxVolume: 50 };
 
 /** @type {Settings} */
 let current = load();

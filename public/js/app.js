@@ -603,28 +603,6 @@ function listingCard(l) {
     </a>`;
 }
 
-/** Listings as rows or as a grid of cards, whichever the person picked (viewSwitch). */
-const gridView = () => getSettings().listingView === "grid";
-const listingCards = (list) => `<div class="listing-list${gridView() ? " grid" : ""}">${list.map(listingCard).join("")}</div>`;
-
-/** The list/grid buttons. The choice is saved in this browser. */
-const viewSwitch = () =>
-    `<div class="tabs view-switch" role="group" aria-label="How listings show">${[["list", "List"], ["grid", "Grid"]]
-        .map(([k, label]) => `<button class="tab${gridView() === (k === "grid") ? " active" : ""}" type="button" data-view="${k}" data-sfx="select" title="${label}" aria-label="${label}" aria-pressed="${gridView() === (k === "grid")}">${icon(k === "grid" ? "viewGrid" : "viewList", { size: 20 })}</button>`)
-        .join("")}</div>`;
-
-/** @param {() => void} redraw - Draws the page again in the new view. */
-function bindViewSwitch(redraw) {
-    view.querySelectorAll("[data-view]").forEach(
-        (b) =>
-            (b.onclick = () => {
-                if (b.dataset.view === getSettings().listingView) return;
-                updateSettings({ listingView: b.dataset.view });
-                redraw();
-            })
-    );
-}
-
 /**
  * Small tile used on the home screen.
  * @param {Object} l
@@ -724,9 +702,7 @@ async function renderShop(params) {
     const titles = { "": "Popular Listings", sale: "Buy It Now", auction: "Auctions", trade: "Trades" };
     const title = search ? `Search: ${search}` : tag ? `Tagged: ${state.config.tags[tag].label}` : titles[type] || "Shop";
 
-    // 12 fills whole rows of the grid.
-    const pageSize = gridView() ? 12 : 10;
-    const q = new URLSearchParams({ type, search, category, tag, sort, page, pageSize, minPrice, maxPrice });
+    const q = new URLSearchParams({ type, search, category, tag, sort, page, pageSize: 10, minPrice, maxPrice });
     const data = await api("GET", `/listings?${q}`);
     const go = (changes) => {
         const next = new URLSearchParams({ type, search, category, tag, sort, minPrice, maxPrice, page: 1, ...changes });
@@ -769,27 +745,21 @@ async function renderShop(params) {
                 <button class="btn" type="submit" data-sfx="select">Go</button>
                 ${minPrice || maxPrice ? `<button class="btn" type="button" id="clear-price">Clear</button>` : ""}
             </form>
-            ${viewSwitch()}
         </div>
         <div class="list-shell">
-            ${
+            <div class="listing-list">${
                 data.listings.length
-                    ? listingCards(data.listings)
+                    ? data.listings.map(listingCard).join("")
                     : search
                       ? `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>No listings match “${esc(search)}”.<br><button class="btn" style="margin-top:14px" id="clear-search">Clear search</button></div>`
                       : minPrice || maxPrice
                         ? `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>Nothing in that price range.<br><button class="btn" style="margin-top:14px" id="clear-price-empty">Show all prices</button></div>`
                         : `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>Nothing here yet.<br><a class="btn" style="margin-top:14px" href="#/sell">Sell something</a></div>`
-            }
+            }</div>
         </div>
         ${pager}`;
 
-    // Stay near the listings that were showing: a page holds a different number in each view.
-    bindViewSwitch(() => {
-        const next = Math.floor(((data.page - 1) * pageSize) / (gridView() ? 12 : 10)) + 1;
-        next === page ? render() : go({ page: next });
-    });
-    view.querySelectorAll("[data-type]").forEach((b) => (b.onclick = () => go({ type: b.dataset.type, sort: b.dataset.type === "auction" ? "ending" : sort === "ending" ? "popular" : sort })));
+    view.querySelectorAll(".tab").forEach((b) => (b.onclick = () => go({ type: b.dataset.type, sort: b.dataset.type === "auction" ? "ending" : sort === "ending" ? "popular" : sort })));
     $("#search-form").onsubmit = (e) => {
         e.preventDefault();
         go({ search: $("#search").value.trim() });
@@ -2161,10 +2131,9 @@ async function renderUser(id) {
     chrome({ title: p.displayName, back: () => history.back() });
     // The same profile as on Formhire (profileHeader), with what they sell here.
     view.innerHTML = `${profileHeader(p, "fbay", { canReport: Boolean(state.user && state.user.id !== p.id) })}
-        <div class="section-title">For sale ${listings.listings.length ? viewSwitch() : ""}</div>${listings.listings.length ? listingCards(listings.listings) : `<div class="empty">Nothing for sale right now.</div>`}
+        <div class="section-title">For sale</div>${listings.listings.length ? `<div class="listing-list">${listings.listings.map(listingCard).join("")}</div>` : `<div class="empty">Nothing for sale right now.</div>`}
         <div class="section-title">Ratings</div>${reviewList(p.feedback)}`;
     paintShowcase(view);
-    bindViewSwitch(render);
     $("#report-user") && ($("#report-user").onclick = () => reportUserFlow({ id: p.id, displayName: p.displayName }, "Fbay profile"));
 }
 
