@@ -157,6 +157,7 @@ const MENUS = [
                     [`<span class="field help-field">All categories</span>`, "Categories", "Collectibles, passes, power-ups, shares, cosmetics, food or other."],
                     [`<span class="field help-field">All tags</span>`, "Tags", "Labels like Rare, Limited Edition or Bulk Deal that sellers add."],
                     [`<span class="field help-field">Most popular</span>`, "Sort", "Most popular, newest, ending soonest, or by price."],
+                    [`${icon("viewList", { size: 20 })} ${icon("viewGrid", { size: 20 })}`, "List or grid", "Shows listings as rows, or as a grid with bigger pictures. Fbay remembers what you pick on this device."],
                     [`<span class="field help-field short">Min</span> to <span class="field help-field short">Max</span>`, "Price range", "Type a lowest and highest price, then tap Go. Clear removes it. Trades have no price, so they're hidden while it's on."],
                 ])}
                 ${h("Labels on a listing")}

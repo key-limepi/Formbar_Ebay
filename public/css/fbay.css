@@ -5705,3 +5705,20 @@ a.admin-stat { color: inherit; text-decoration: none; }
     .pagehead:has(#admin-announce-btn) .page-title { flex-basis: 100%; }
     .pagehead:has(#admin-announce-btn) .right { flex: 0 1 auto; flex-wrap: wrap; }
 }
+
+/* Listings as a grid, picked with the list/grid buttons in the Shop and on profiles */
+.view-switch { margin-left: auto; }
+.section-title .view-switch { margin-left: 0; }
+.view-switch .tab { display: inline-flex; padding: 8px 12px; }
+.listing-list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.listing-list.grid .listing-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 10px; padding: 10px; }
+.listing-list.grid .listing-card .art { width: 100%; height: auto; aspect-ratio: 13 / 9; }
+.listing-list.grid .listing-card .info { grid-template-columns: minmax(0, 1fr); }
+.listing-list.grid .rating-badge { white-space: normal; }
+.listing-list.grid .listing-card .title { font-size: 18px; }
+.listing-list.grid .listing-card .meta { font-size: 15px; }
+.listing-list.grid .listing-card .bottom-row { flex-wrap: wrap; margin-top: 8px; }
+.listing-list.grid .listing-card .price { margin-left: auto; white-space: normal; text-align: right; }
+@media (max-width: 700px) {
+    .listing-list.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
