@@ -5,7 +5,7 @@ import { preloadFiles } from "./preload.js";
 import { mascotHTML, mountMascots, startBuddy, mascotReact, MascotRig } from "./mascot.js";
 import { applyColors, paintShowcase } from "./colors.js";
 import { appealBox, drawAdminAppeals } from "./appeals.js";
-import { rulesHTML, askRules, rulesAgreed } from "./rules.js";
+import { showRules, askRules, rulesAgreed } from "./rules.js";
 import { setupFormhire, renderFormhire, setSite, drawSiteSwitch, FORMHIRE_NAV, reportUserFlow, showFormhireGuide } from "./formhire.js";
 import { esc, dashHeader, groupedTabs, section, safeHref, fmt, pogs, timeLeft, ago, art, freezeGifs, icon, avatar, feedbackBadge, starRating, ratingBreakdown, reviewList, profileHeader, starPicker, bindStarPickers, toast, dialog, confirm, errorDialog, errorCode, pinPad, progress, payloadText } from "./ui.js";
 
@@ -2124,9 +2124,11 @@ async function renderSettings() {
             </div>
             <p class="muted" style="margin-bottom:0">The speaker button at the top mutes everything at once.</p>
         </div>
-        <div class="panel" id="settings-rules"><h3>Rules</h3>
-            <p class="muted">Everyone on Fbay and Formhire agrees to these.</p>
-            ${rulesHTML(state.config)}
+        <div class="panel"><h3>Rules</h3>
+            <div class="setting-row">
+                <div><b>Fbay and Formhire rules</b><div class="muted">What each rule means, and what happens if you break it.</div></div>
+                <button class="btn" id="review-rules">Review Rules</button>
+            </div>
         </div>
         ${
             state.user
@@ -2231,6 +2233,7 @@ async function renderSettings() {
                 view.querySelectorAll("[data-theme-choice]").forEach((x) => x.classList.toggle("active", x === b));
             })
     );
+    $("#review-rules").onclick = () => showRules(state.config);
     $("#set-music").onchange = (e) => updateSettings({ music: e.target.checked });
     $("#set-sfx").onchange = (e) => {
         updateSettings({ sfx: e.target.checked });

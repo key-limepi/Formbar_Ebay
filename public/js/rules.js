@@ -1,7 +1,7 @@
-// The Fbay and Formhire rules: the list shown in Settings, and the pop-up everyone has to agree to
-// once before using either site. To change a rule, edit rulesHTML().
+// The Fbay and Formhire rules: the pop-up behind Review Rules in Settings, and the pop-up everyone has to agree to
+// once before using either site. To change a rule, edit rules().
 
-import { dialog, errorDialog } from "./ui.js";
+import { esc, dialog, errorDialog } from "./ui.js";
 
 /** Set once someone using this browser signed out has agreed. */
 const AGREED_KEY = "fbay.rulesAgreed";
@@ -9,23 +9,56 @@ const AGREED_KEY = "fbay.rulesAgreed";
 const UNCLAIMED_KEY = "fbay.rulesUnclaimed";
 
 /**
+ * The rules, in order: what each one means, and how long breaking it can get you banned. The
+ * automatic lengths match lib/moderation.js (words), lib/admin.js (auctions) and lib/penalties.js
+ * (Formhire), and admins pick from BAN_LENGTHS in app.js, so change them together.
+ * @param {number} hours - How long a buyer has to pay.
+ */
+const rules = (hours) => [
+    {
+        rule: "Keep it school appropriate",
+        means: "No swearing, slurs, bullying or anything you wouldn't show a teacher. This covers everything you write and every picture you add. Phone numbers, emails and other contact info aren't allowed either, and get blocked.",
+        ban: "Inappropriate words are an automatic <b>2-hour ban</b> from Fbay and Formhire. For worse or repeated cases, an admin can ban you for longer, up to <b>permanently</b>.",
+    },
+    {
+        rule: 'No "Shill Bidding"',
+        means: `Shill bidding is bidding on an auction when you don't plan to pay, like bidding to push up the price for a friend. If you win and don't pay within ${hours} hours, it counts as shill bidding.`,
+        ban: "You get a 1-star rating and are banned from Fbay <b>until you pay</b>. If you don't pay within a week, the sale is canceled and the ban is <b>permanent</b> unless an admin lifts it.",
+    },
+    {
+        rule: "No false advertising",
+        means: "Your title, description, pictures and ads have to match what people really get. Don't promise things you can't deliver, on Fbay or Formhire.",
+        ban: "An admin can remove your listing, service or ad and ban you for <b>1 hour up to permanently</b>, depending on how serious it is.",
+    },
+    {
+        rule: "Pay your dues",
+        means: `Pay for what you agreed to: items you won or made a deal on, Formhire work that was delivered, and rewards on requests you posted. You usually have ${hours} hours, or 3 days after a request ends to pick a winner and pay.`,
+        ban: "Not paying gives you a 1-star rating. On Formhire you're also banned from Formhire <b>until you pay</b> everything you owe. For an auction, see Rule 2.",
+    },
+    {
+        rule: "No misusing image permissions and/or gifs.",
+        means: "Only use pictures and GIFs to show what you're selling or offering, or as your profile picture. Don't use them to be inappropriate, to trick or annoy people, or to pass off someone else's work as yours.",
+        ban: "An admin can remove the listing or service and ban you for <b>1 hour up to permanently</b>, depending on how serious it is.",
+    },
+];
+
+/**
  * @param {{paymentHours?: number}} [config] - From /api/config.
  * @returns {string} HTML list.
  */
-export function rulesHTML(config) {
-    const hours = config?.paymentHours ?? 24;
-    return `<ol class="rules-list">
-        <li><b>Be kind.</b> No bullying, slurs or inappropriate words. The filter blocks them and bans you from Fbay and Formhire for 2 hours.</li>
-        <li><b>Keep contact info private.</b> Don't share phone numbers, email addresses or other ways to contact you. Talk on Fbay and Formhire.</li>
-        <li><b>Be honest.</b> Describe items and services as they really are, and leave fair ratings.</li>
-        <li><b>Only bid, buy or order if you mean it.</b> When you win or a deal is made, you have ${hours} hours to pay.</li>
-        <li><b>Pay what you owe.</b> Not paying gives you a 1-star rating. Not paying for an auction you won also bans you from Fbay, and not paying on Formhire bans you from Formhire.</li>
-        <li><b>No fake bids.</b> Don't bid just to push up a price, for yourself or a friend.</li>
-        <li><b>On Formhire, do the work you agreed to.</b> Deliver your own work on time, and pay for work you approve.</li>
-        <li><b>Keep deals on the site.</b> Don't pay or trade outside Fbay and Formhire, where nothing is protected.</li>
-        <li><b>Never share your Formbar PIN.</b> Only type it on the PIN keypad.</li>
-        <li><b>Report problems.</b> Use Report if someone breaks a rule. Admins can remove listings and services and ban accounts. If you're banned, you can appeal once.</li>
-    </ol>`;
+function rulesHTML(config) {
+    const list = rules(config?.paymentHours ?? 24)
+        .map((r, i) => `<li><h4>Rule ${i + 1}: ${esc(r.rule)}</h4><p>${r.means}</p><p class="rules-ban"><b>If you break it:</b> ${r.ban}</p></li>`)
+        .join("");
+    return `<ul class="rules-list">${list}</ul><p class="rules-appeal">Think a ban was a mistake? You can appeal it once, and an admin will look at it.</p>`;
+}
+
+/** The rules in a scrolling box, for the pop-ups. */
+const rulesBox = (config) => `<div class="rules-box" tabindex="0" role="region" aria-label="Rules">${rulesHTML(config)}</div>`;
+
+/** Read the rules again, from Settings. */
+export function showRules(config) {
+    return dialog({ title: "Fbay and Formhire rules", left: true, body: rulesBox(config) });
 }
 
 let ready;
@@ -63,7 +96,7 @@ export async function askRules({ user, config, api }) {
         dismissable: false,
         actions: [],
         body: `<p>Please read and agree to the rules before you start. You only have to do this once.</p>
-            <div class="rules-box" tabindex="0" role="region" aria-label="Rules">${rulesHTML(config)}</div>
+            ${rulesBox(config)}
             <label class="check rules-check"><input type="checkbox" id="rules-check"> I have read the rules and agree to follow them</label>
             <div class="actions"><button type="button" class="btn primary" id="rules-agree" disabled>Agree and Continue</button></div>`,
         onMount: (root, close) => {
