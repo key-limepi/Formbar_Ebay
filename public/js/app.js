@@ -881,7 +881,9 @@ async function renderListing(id) {
         l.isSeller && active
             ? `<div class="panel"><h3>Your listing</h3><p class="muted">Your item is held safely by Fbay. Ending the listing sends it back to your inventory${l.type === "auction" ? " (only before the first bid)" : ""}.</p>
                ${l.type === "sale" ? `<p>${l.discountPercent ? `Current discount: <b>${l.discountPercent}% off</b> (${fmt(l.price)} instead of ${fmt(l.originalPrice)}).` : "Add a percentage discount to help your listing sell."}</p>
+               ${l.autoReduce?.on ? `<p>Goes down by <b>${pogs(l.autoReduce.by)}</b> every ${l.autoReduce.days === 1 ? "day" : `${l.autoReduce.days} days`} until it reaches <b>${fmt(l.autoReduce.min)}</b>. ${l.pendingOffers ? "Waiting for you to answer your offers." : `Next drop in <span class="countdown" data-ends="${esc(l.autoReduce.nextAt)}">${timeLeft(l.autoReduce.nextAt)}</span>.`} <span class="muted">Only you can see this.</span></p>` : ""}
                <button class="btn" id="price-btn">Change Price</button>
+               <button class="btn" id="reduce-btn">Auto Price Drop${l.autoReduce?.on ? ": On" : ""}</button>
                <button class="btn" id="discount-btn">${l.discountPercent ? "Change Discount" : "Add Discount"}</button>` : ""}
                ${l.allowedViewers ? `<p>${privateTag()} Only you and ${l.allowedViewers.map((v) => `<b>${esc(v.displayName)}</b> <span class="muted">(ID ${v.id})</span>`).join(", ")} can see this listing.</p>` : ""}
                ${l.private ? "" : `<p>${l.promotion?.running ? `${promotedTag()} <b>${fmt(l.promotion.impressions - l.promotion.impressionsLeft)} of ${fmt(l.promotion.impressions)}</b> impressions shown. It shows at the top of browse and search for everyone else until they run out.` : "Promote your listing to show it at the top of browse and search, with a Promoted tag, like an ad."}</p>`}
@@ -1063,6 +1065,7 @@ async function renderListing(id) {
             if (!Number.isInteger(price) || price < 1) return errorDialog("Enter a whole price of at least 1 digipog.");
             await run(() => api("POST", `/listings/${l.id}/price`, { price }), "Price updated.");
         });
+    $("#reduce-btn") && ($("#reduce-btn").onclick = () => autoReduceFlow(l, run));
     $("#bid-btn") && ($("#bid-btn").onclick = () => bidFlow(l, Number($("#bid-amount").value), $("#bid-max").checked));
     // Ticking "max bid" while winning means raising your max, which starts above your current max.
     $("#bid-max") &&
@@ -1197,6 +1200,10 @@ async function relistFlow(l) {
                 description: l.description,
                 price: l.originalPrice ?? "",
                 acceptOffers: l.acceptOffers,
+                autoReduce: Boolean(l.autoReduce),
+                reduceBy: l.autoReduce?.by,
+                reduceDays: l.autoReduce?.days,
+                reduceMin: l.autoReduce?.min,
                 startPrice: l.startPrice ?? "",
                 minIncrement: l.minIncrement ?? "",
                 buyNowPrice: l.type === "auction" ? l.price ?? "" : "",
@@ -1656,6 +1663,50 @@ function priceCheckHTML(check, itemName, categoryName, offerUse) {
     return `${icon("tag", { size: 22 })}<div><b class="price-check-title">Price check</b><p>${text}</p></div>${pick ? use(pick) : ""}`;
 }
 
+/** The boxes for automatic price reduction, on the sell form and in the listing's own dialog. */
+function autoReduceFields({ by = 10, days = 7, min = "" } = {}) {
+    return `<label>Lower it by (digipogs)<input class="field" name="reduceBy" type="number" min="1" step="1" value="${esc(by)}"></label>
+        <label>Every<select class="field" name="reduceDays">${state.config.autoReduceDays.map((d) => `<option value="${d}"${d === days ? " selected" : ""}>${d === 1 ? "day" : `${d} days`}</option>`).join("")}</select></label>
+        <label>Never below (digipogs)<input class="field" name="reduceMin" type="number" min="1" step="1" value="${esc(min)}" placeholder="Your lowest price"></label>`;
+}
+
+/** What those boxes will do, or what's wrong with them. {ok, text} */
+function autoReducePlan(price, v) {
+    const [by, days, min] = [v.reduceBy, v.reduceDays, v.reduceMin].map(Number);
+    if (![price, by, min].every((n) => Number.isInteger(n) && n >= 1)) return { ok: false, text: "Fill in how much to lower it by and your lowest price." };
+    if (min >= price) return { ok: false, text: `Your lowest price has to be less than ${fmt(price)}.` };
+    const drops = Math.ceil((price - min) / by);
+    return { ok: true, reduce: { by, days, min }, text: `The first drop is in ${days === 1 ? "1 day" : `${days} days`}, to ${fmt(Math.max(min, price - by))}. It reaches ${fmt(min)} after ${drops === 1 ? "1 drop" : `${fmt(drops)} drops`} (${fmt(drops * days)} day${drops * days === 1 ? "" : "s"}).` };
+}
+
+/** Set up, change or turn off a listing's automatic price reduction. */
+async function autoReduceFlow(l, run) {
+    const on = l.autoReduce?.on;
+    const values = {};
+    const choice = await dialog({
+        title: "Lower the price automatically",
+        left: true,
+        body: `<p>The price is <b>${pogs(l.price)}</b> now. If it doesn't sell, Fbay lowers it for you a bit at a time.</p>
+            <div class="admin-form">${autoReduceFields(l.autoReduce || { by: Math.max(1, Math.round(l.price / 10)) })}</div>
+            <p id="reduce-plan" aria-live="polite"></p>
+            <p class="muted">People watching get a notice each time. Buyers can't see that more drops are coming. It waits while you have offers to answer.</p>`,
+        actions: [{ label: "Cancel", value: null }, ...(on ? [{ label: "Turn Off", value: "off", danger: true }] : []), { label: on ? "Save" : "Turn On", value: "on", primary: true }],
+        onMount: (root) => {
+            const read = () => {
+                root.querySelectorAll("[name]").forEach((el) => (values[el.name] = el.value));
+                root.querySelector("#reduce-plan").textContent = autoReducePlan(l.price, values).text;
+            };
+            root.addEventListener("input", read);
+            read();
+        },
+    });
+    if (choice === "off") return run(() => api("POST", `/listings/${l.id}/auto-reduce`, { off: true }), "The price won't go down by itself any more.");
+    if (choice !== "on") return;
+    const plan = autoReducePlan(l.price, values);
+    if (!plan.ok) return errorDialog(plan.text);
+    await run(() => api("POST", `/listings/${l.id}/auto-reduce`, plan.reduce), "The price will go down automatically.");
+}
+
 async function renderSell() {
     if (!requireLogin()) return;
     if (!state.config.tradingEnabled) {
@@ -1717,7 +1768,9 @@ async function renderSell() {
         chrome({ title: `Sell · Step 3 of 3: ${TYPE_LABELS[s.type]} details`, back, right: `<button class="btn primary" id="sell-next" data-sfx="select">List Item</button>` });
         const typeFields = {
             sale: `<label>Price (digipogs)<input class="field" name="price" type="number" min="1" value="100"></label>
-                <label class="check"><input type="checkbox" name="acceptOffers" checked> Accept offers (Best Offer)</label>`,
+                <label class="check"><input type="checkbox" name="acceptOffers" checked> Accept offers (Best Offer)</label>
+                <label class="check full"><input type="checkbox" name="autoReduce"> Lower the price automatically until it sells</label>
+                <div class="full reduce-box" id="reduce-box" hidden><div class="form-grid">${autoReduceFields()}</div><p class="muted" id="reduce-plan" aria-live="polite"></p></div>`,
             auction: `<label>Starting bid<input class="field" name="startPrice" type="number" min="1" value="50"></label>
                 <label>Bid increment<input class="field" name="minIncrement" type="number" min="1" value="5"></label>
                 <label>Auction length<select class="field" name="durationMinutes">${[
@@ -1752,6 +1805,15 @@ async function renderSell() {
             }
             s.prefill = null;
         }
+        const reducePlan = () => autoReducePlan(Number($("#sell-form").elements.price.value), Object.fromEntries(new FormData($("#sell-form"))));
+        if (s.type === "sale") {
+            const drawReduce = () => {
+                $("#reduce-box").hidden = !$("#sell-form [name=autoReduce]").checked;
+                $("#reduce-plan").textContent = reducePlan().text;
+            };
+            $("#sell-form").addEventListener("input", drawReduce);
+            drawReduce();
+        }
         if (s.type !== "trade") {
             const drawPriceCheck = async () => {
                 const category = $("#sell-form [name=category]").value;
@@ -1760,7 +1822,11 @@ async function renderSell() {
                 if (!box || !check) return;
                 box.innerHTML = priceCheckHTML(check, it.name, CATEGORY_LABELS[category], s.type === "sale");
                 const use = box.querySelector("[data-use-price]");
-                if (use) use.onclick = () => ($("#sell-form [name=price]").value = use.dataset.usePrice);
+                if (use) use.onclick = () => {
+                    const price = $("#sell-form [name=price]");
+                    price.value = use.dataset.usePrice;
+                    price.dispatchEvent(new Event("input", { bubbles: true }));
+                };
             };
             $("#sell-form [name=category]").addEventListener("change", drawPriceCheck);
             drawPriceCheck();
@@ -1820,7 +1886,10 @@ async function renderSell() {
             const isPrivate = Boolean(f.private);
             const allowedIds = isPrivate ? (f.allowedIds || "").split(/[\s,]+/).filter(Boolean) : [];
             if (isPrivate && !allowedIds.length) return errorDialog("Add at least one user ID who can see this private listing.");
-            const input = { ...f, tags, type: s.type, itemId: it.id, acceptOffers: Boolean(f.acceptOffers), private: isPrivate, allowedIds };
+            const reduce = f.autoReduce ? reducePlan() : null;
+            if (reduce && !reduce.ok) return errorDialog(reduce.text);
+            for (const name of ["reduceBy", "reduceDays", "reduceMin"]) delete f[name];
+            const input = { ...f, autoReduce: reduce?.reduce, tags, type: s.type, itemId: it.id, acceptOffers: Boolean(f.acceptOffers), private: isPrivate, allowedIds };
             const title = f.title || (Number(f.quantity) > 1 ? `${it.name} x${f.quantity}` : it.name);
             const terms =
                 s.type === "sale"
@@ -1831,6 +1900,7 @@ async function renderSell() {
             const result = await secureAction({
                 confirmTitle: "List this item?",
                 confirmBody: `${art(s.photos.length ? { ...it, image: s.photos[0].thumb, gif: s.photos[0].gif } : it, { qty: Number(f.quantity) })}<p>List <b>${esc(title)}</b> ${terms}?</p>
+                    ${reduce ? `<p>The price goes down by <b>${pogs(reduce.reduce.by)}</b> every ${reduce.reduce.days === 1 ? "day" : `${reduce.reduce.days} days`}, and never below <b>${pogs(reduce.reduce.min)}</b>.</p>` : ""}
                     ${isPrivate ? `<p>${privateTag()} Only you and user${allowedIds.length === 1 ? "" : "s"} <b>${esc(allowedIds.join(", "))}</b> will be able to see it.</p>` : ""}
                     <p class="muted">The item moves from your Formbar inventory to Fbay, which holds it until it sells. End the listing any time${s.type === "auction" ? " before the first bid" : ""} to get it back.</p>`,
                 pinText: "Send your item to Fbay.",
@@ -2778,7 +2848,7 @@ async function signOut() {
 const ANNOUNCE_BUTTON = `<button class="btn" id="admin-run-btn">Do the Thing</button><button class="btn" id="admin-banner-btn">Scrolling Banner</button><button class="btn primary" id="admin-announce-btn">${icon("speaker", { size: 20 })} Send Announcement</button>`;
 
 const ADMIN_STATUSES = { "": "Any status", active: "Active", awaiting_payment: "Awaiting payment", sold: "Sold", traded: "Traded", refunded: "Refunded", removed: "Removed", canceled: "Canceled", ended: "Ended", unpaid: "Unpaid" };
-const ADMIN_ACTION_LABELS = { pool_deposit: "Added to pool", remove_listing: "Removed listing", refund: "Refunded", ban: "Banned", unban: "Unbanned", auto_ban: "Banned for not paying", formhire_ban: "Banned from Formhire", formhire_unban: "Unbanned from Formhire", formhire_auto_ban: "Banned from Formhire for not paying", formhire_remove_service: "Removed Formhire service", formhire_cancel_order: "Cancelled Formhire order", formhire_close_request: "Closed Formhire request", announce: "Announcement", banner: "Put up banner", end_banner: "Took down banner", run: "Did the Thing", decline_refund: "Declined refund", restart_hunt: "Restarted code hunt", approve_ad: "Approved ad", decline_ad: "Declined ad", stop_ad: "Stopped ad" };
+const ADMIN_ACTION_LABELS = { pool_deposit: "Added to pool", remove_listing: "Removed listing", refund: "Refunded", ban: "Banned", unban: "Unbanned", auto_ban: "Banned for not paying", formhire_ban: "Banned from Formhire", formhire_unban: "Unbanned from Formhire", formhire_auto_ban: "Banned from Formhire for not paying", formhire_remove_service: "Removed Formhire service", formhire_cancel_order: "Cancelled Formhire order", formhire_close_request: "Closed Formhire request", formhire_remove_file: "Removed Formhire picture", announce: "Announcement", banner: "Put up banner", end_banner: "Took down banner", run: "Did the Thing", decline_refund: "Declined refund", restart_hunt: "Restarted code hunt", approve_ad: "Approved ad", decline_ad: "Declined ad", stop_ad: "Stopped ad" };
 
 /**
  * Digipogs to send so the recipient gets `amount` after Formbar's 10% transfer tax (same as the server).

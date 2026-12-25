@@ -5689,3 +5689,8 @@ a.admin-stat { color: inherit; text-decoration: none; }
     .help-button .help-sample { justify-content: flex-start; }
     .help-topic { font-size: 16px; }
 }
+
+/* Automatic price reduction on the sell form */
+.reduce-box { padding: 14px 16px; border: 2px solid var(--wii-edge); border-radius: 12px; }
+.reduce-box[hidden] { display: none; }
+.reduce-box p { margin: 10px 0 0; }

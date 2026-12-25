@@ -16,7 +16,7 @@ export function setupFormhireAdmin(helpers) {
     app = helpers;
 }
 
-const TABS = { overview: "Overview", services: "Services", orders: "Orders", requests: "Requests", reports: "Reports", appeals: "Appeals", users: "Users" };
+const TABS = { overview: "Overview", services: "Services", orders: "Orders", requests: "Requests", pictures: "Pictures", reports: "Reports", appeals: "Appeals", users: "Users" };
 const KIND_NAMES = { services: "services", orders: "orders", requests: "requests" };
 const BAN_LENGTHS = { 1: "1 hour", 24: "1 day", 72: "3 days", 168: "1 week", 720: "30 days", 0: "Permanent (until unbanned)" };
 
@@ -41,6 +41,7 @@ export async function renderFormhireAdmin(tab = "overview", params = new URLSear
     const reload = () => renderFormhireAdmin(tab, params);
     if (tab === "overview") return drawOverview();
     if (KIND_NAMES[tab]) return drawTable(tab, params, reload);
+    if (tab === "pictures") return drawPictures(params, reload);
     if (tab === "reports") return drawReports(params, reload);
     if (tab === "appeals") {
         // Appeals of Formhire-only bans (Fbay bans are appealed on Fbay's panel). See public/js/appeals.js.
@@ -139,6 +140,42 @@ async function drawTable(kind, params, reload) {
     on("remove", (id, g) => act(g, { title: "Remove this service?", text: "Nobody can order it any more. Orders already placed carry on.", ok: "Remove Service", path: `/admin/formhire/services/${id}/remove`, done: "Service removed" }));
     on("cancel", (id, o) => act(o, { title: "Cancel this order?", text: "It hasn't been delivered, so nothing was charged. The buyer and seller are told.", ok: "Cancel Order", path: `/admin/formhire/orders/${id}/cancel`, done: "Order cancelled" }));
     on("close", (id, r) => act(r, { title: "Close this request?", text: "No winner is paid. The poster and everyone who entered are told.", ok: "Close Request", path: `/admin/formhire/requests/${id}/close`, done: "Request closed" }));
+}
+
+/** Every picture sent with a delivery or an entry, newest first, to check reports and remove bad ones. */
+async function drawPictures(params, reload) {
+    const data = await app.api("GET", `/admin/formhire/files?page=${Number(params.get("page")) || 1}`);
+    const place = (f) => (f.requestId ? `<a href="#/formhire/request/${f.requestId}">Request #${f.requestId}</a>` : `Order #${f.orderId}`);
+    app.view.innerHTML = shell(
+        "pictures",
+        `<p class="muted" style="font-size:14px">Artwork people sent with orders and request entries. Everyone else only sees pictures sent to them.</p>
+        ${
+            data.files.length
+                ? `<div class="fv-files admin">${data.files
+                      .map(
+                          (f) => `<figure class="fv-file"><a class="fv-file-pic" href="${esc(f.url)}" target="_blank" rel="noopener" title="Open full size"><img src="${esc(f.url)}" alt="${esc(f.name)}" loading="lazy"></a>
+                    <figcaption><span class="fv-file-name" title="${esc(f.name)}">${esc(f.name)}</span><span>${who(f.user)} · ${place(f)}</span><span class="muted">${ago(f.createdAt)}</span><button class="btn small danger" data-remove-file="${f.id}">Remove</button></figcaption></figure>`
+                      )
+                      .join("")}</div>`
+                : `<div class="empty">No pictures have been sent yet.</div>`
+        }
+        ${data.pages > 1 ? `<div class="row"><a class="btn small${data.page > 1 ? "" : " hidden"}" href="#/formhire/admin/pictures?page=${data.page - 1}">Newer</a><span class="muted">Page ${data.page} of ${data.pages}</span><a class="btn small${data.page < data.pages ? "" : " hidden"}" href="#/formhire/admin/pictures?page=${data.page + 1}">Older</a></div>` : ""}`
+    );
+    app.view.querySelectorAll("[data-remove-file]").forEach(
+        (b) =>
+            (b.onclick = async () => {
+                const f = data.files.find((x) => x.id === b.dataset.removeFile);
+                const values = await app.formDialog({ title: "Remove this picture?", body: `<p><b>${esc(f.name)}</b> by ${esc(f.user.displayName)} is deleted for everyone. This can't be undone.</p><label>Reason (shown to them)<input class="field" name="reason" maxlength="200" placeholder="Optional"></label>`, ok: "Remove", danger: true });
+                if (!values) return;
+                try {
+                    await app.api("POST", `/admin/formhire/files/${f.id}/remove`, { reason: values.reason });
+                    toast("Picture removed", f.name);
+                    reload();
+                } catch (err) {
+                    errorDialog(err);
+                }
+            })
+    );
 }
 
 /** Reports from Formhire (profiles, services, orders, requests), and what the filter caught there. */

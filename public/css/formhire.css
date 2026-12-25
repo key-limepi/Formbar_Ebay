@@ -421,6 +421,7 @@
 
 .fv-send .field {
     flex: 1;
+    min-width: 0;
 }
 
 .fv-seller {
@@ -688,3 +689,24 @@ a.tab {
 
 /* Max price and max days, beside the sort on Browse Services. */
 .filters input.fv-max { width: 130px; flex: 0 0 auto; }
+
+/* Pictures of finished work, on deliveries and request entries (public/js/formhire-files.js) */
+.fv-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 10px; }
+.fv-msg .fv-files { grid-template-columns: repeat(auto-fit, 180px); }
+.fv-file { margin: 0; display: grid; gap: 6px; align-content: start; }
+.fv-file-pic { display: block; height: 150px; border-radius: 12px; border: 2px solid var(--wii-edge); background: color-mix(in srgb, var(--accent) 6%, transparent); overflow: hidden; }
+.fv-file-pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.fv-file figcaption { display: grid; gap: 4px; justify-items: start; font-size: 14px; }
+.fv-file-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-picker { margin-bottom: 10px; padding: 12px; border: 2px dashed var(--wii-edge); border-radius: 14px; }
+.fv-picker.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.fv-picker-items { display: flex; flex-wrap: wrap; gap: 10px; }
+.fv-picker-items:not(:empty) { margin-bottom: 10px; }
+.fv-picker-item { position: relative; width: 104px; font-size: 13px; text-align: center; }
+.fv-picker-item img { width: 104px; height: 84px; object-fit: contain; border-radius: 10px; border: 2px solid var(--wii-edge); display: block; }
+.fv-picker-item.busy img { opacity: 0.45; }
+.fv-picker-item.failed img { border-color: var(--bad); }
+.fv-picker-add { cursor: pointer; position: relative; }
+.fv-picker-add:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.fv-picker-add input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 0; }
+.fv-picker-note { margin-top: 8px; font-size: 14px; }

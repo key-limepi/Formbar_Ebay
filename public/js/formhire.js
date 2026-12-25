@@ -6,6 +6,7 @@ import { appealBox } from "./appeals.js";
 import { rulesAgreed } from "./rules.js";
 import { paintShowcase } from "./colors.js";
 import { setupFormhireAdmin, renderFormhireAdmin } from "./formhire-admin.js";
+import { fileGallery, mountFilePicker } from "./formhire-files.js";
 import { setupRequests, renderRequests, renderRequestForm, renderRequest, requestCard, myRequestsBody } from "./formhire-requests.js";
 import { esc, reviewList, profileHeader, dashHeader, groupedTabs, section, safeHref, fmt, pogs, ago, timeLeft, icon, avatar, art, feedbackBadge, starRating, starPicker, bindStarPickers, toast, dialog, confirm, errorDialog, pinPad, progress } from "./ui.js";
 
@@ -702,7 +703,8 @@ function messageItem(m) {
     const label = { requirements: "Order details", delivery: "Delivery", revision: "Asked for changes" }[m.kind] || "";
     return `<div class="fv-msg ${m.kind}${m.mine ? " mine" : ""}">
         <div class="fv-msg-head">${avatar(m.author?.displayName || "?", { small: true })}<b>${esc(m.author?.displayName || "")}</b>${label ? `<span class="fv-msg-tag">${label}</span>` : ""}<span class="muted">${ago(m.createdAt)}</span></div>
-        <div class="fv-msg-text">${esc(m.text)}</div>
+        ${m.text ? `<div class="fv-msg-text">${esc(m.text)}</div>` : ""}
+        ${fileGallery(m.files)}
         ${m.link ? `<a class="btn small fv-msg-link" href="${safeHref(m.link)}" target="_blank" rel="noopener noreferrer">${icon("box", { size: 16 })} Open delivery link</a>` : ""}
     </div>`;
 }
@@ -719,9 +721,10 @@ async function renderOrder(id) {
         panel = `<p><b>${esc(o.buyer.displayName)}</b> wants this service. Accept to start the clock (${o.deliveryDays} day${o.deliveryDays === 1 ? "" : "s"}).</p>
             <div class="row"><button class="btn primary" data-act="accept">Accept order</button><button class="btn danger" data-act="decline">Decline</button></div>`;
     } else if (seller && o.status === "active") {
-        panel = `<p><b>Deliver your work.</b> Write a note and add a link to the finished work (a shared doc, a picture, a file).</p>
+        panel = `<p><b>Deliver your work.</b> Add your finished pictures, and a note if you like. For anything that isn't a picture, like a game or music, paste a link.</p>
+            <div id="fv-deliver-files"></div>
             <textarea class="field" id="fv-deliver-text" rows="3" maxlength="1000" placeholder="Here's your finished work!"></textarea>
-            <input class="field" id="fv-deliver-link" type="url" maxlength="300" placeholder="https://... (optional)">
+            <input class="field" id="fv-deliver-link" type="url" maxlength="300" placeholder="https://... (link, optional)">
             <div class="row"><button class="btn primary" data-act="deliver">Deliver</button><button class="btn danger" data-act="cancel">Cancel order</button></div>`;
     } else if (seller && o.status === "delivered") {
         panel = `<p>Delivered. Waiting for ${esc(o.buyer.displayName)} to approve and pay${o.payBy ? ` (pay by <span class="countdown" data-ends="${esc(o.payBy)}">${timeLeft(o.payBy)}</span>)` : ""}.</p>
@@ -779,6 +782,7 @@ async function renderOrder(id) {
             if (/banned/.test(err.message)) location.reload();
         }
     };
+    const picker = $("#fv-deliver-files") && mountFilePicker($("#fv-deliver-files"));
     const stars = () => Number($(".star-picker")?.dataset.stars) || null;
     const acts = {
         accept: () => post("accept"),
@@ -787,7 +791,18 @@ async function renderOrder(id) {
             if (values) post("decline", { reason: values.reason });
         },
         cancel: async () => (await confirm("Cancel this order?", "<p>Nothing has been charged, so nothing needs refunding.</p>", "Cancel order", "Keep it")) && post("cancel"),
-        deliver: () => post("deliver", { text: $("#fv-deliver-text").value, link: $("#fv-deliver-link").value }),
+        deliver: async () => {
+            const button = $('[data-act="deliver"]');
+            button.disabled = true; // while the pictures finish uploading
+            try {
+                const files = await picker.ids();
+                await post("deliver", { text: $("#fv-deliver-text").value, link: $("#fv-deliver-link").value, files });
+            } catch (err) {
+                errorDialog(err);
+            } finally {
+                button.disabled = false;
+            }
+        },
         unpaid: async () => (await confirm("Report not paid?", "<p>The order gets an unpaid mark on the buyer's Formhire profile. They can still pay it.</p>", "Report", "Back")) && post("unpaid"),
         review: () => (stars() ? post("review", { stars: stars(), review: $("#fv-review").value }) : errorDialog(new Error("Pick 1 to 5 stars first."))),
         changes: async () => {

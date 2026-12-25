@@ -2,6 +2,7 @@
 // entries, and the poster picks a winner who gets the reward. See lib/formhire-requests.js.
 
 import * as sfx from "./sfx.js";
+import { fileGallery, mountFilePicker } from "./formhire-files.js";
 import { esc, safeHref, fmt, pogs, ago, timeLeft, icon, avatar, art, toast, dialog, confirm, errorDialog, pinPad, progress } from "./ui.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -135,7 +136,7 @@ function entryItem(e, d) {
         ${
             e.hidden
                 ? `<div class="muted rq-hidden">${icon("lock", { size: 16 })} Only ${esc(r.poster.displayName)} can see entries until a winner is picked.</div>`
-                : `<div class="rq-entry-text">${esc(e.text)}</div>`
+                : `${e.text ? `<div class="rq-entry-text">${esc(e.text)}</div>` : ""}${fileGallery(e.files)}`
         }
         ${(e.link && !e.hidden) || canPick ? `<div class="rq-entry-foot">${e.link && !e.hidden ? `<a class="btn small" href="${safeHref(e.link)}" target="_blank" rel="noopener noreferrer">${icon("box", { size: 16 })} Open their work</a>` : "<span></span>"}${canPick ? `<button class="btn primary small" data-pick="${e.id}">${icon("star", { size: 16 })} Pick as winner</button>` : ""}</div>` : ""}
     </div>`;
@@ -229,28 +230,35 @@ export async function renderRequest(id) {
         ($("#rq-enter").onclick = async () => {
             let body = myEntry?.text || "";
             let link = myEntry?.link || "";
+            let picker;
             const go = await dialog({
                 title: myEntry ? "Change your entry" : "Send in an entry",
                 className: "fv-dialog",
-                body: `<p>Show ${esc(r.poster.displayName)} your work. Add a link to it (a picture, a shared doc, a file) and a note. Only they can see it until they pick a winner.</p>
+                body: `<p>Show ${esc(r.poster.displayName)} your work. Add pictures of it, or a link if it isn't a picture, and a note if you like. Only they can see it until they pick a winner.</p>
+                    <div id="rq-files"></div>
                     <textarea class="field" id="rq-text" rows="4" maxlength="1000" placeholder="Here's what I made...">${esc(body)}</textarea>
-                    <input class="field" id="rq-link" type="url" maxlength="300" placeholder="https://... (link to your work)" value="${esc(link)}">`,
+                    <input class="field" id="rq-link" type="url" maxlength="300" placeholder="https://... (link, optional)" value="${esc(link)}">`,
                 actions: [
                     { label: "Cancel", value: null },
                     { label: myEntry ? "Save" : "Send it in", value: "send", primary: true },
                 ],
                 onMount: (el) => {
+                    picker = mountFilePicker(el.querySelector("#rq-files"), myEntry?.files);
                     el.querySelector("#rq-text").oninput = (e) => (body = e.target.value);
                     el.querySelector("#rq-link").oninput = (e) => (link = e.target.value);
                 },
             });
             if (go !== "send") return;
+            const wait = progress("Sending your entry...", "Your pictures are uploading. Please don't close this page.");
             try {
-                await app.api("POST", `/formhire/requests/${r.id}/entry`, { text: body, link });
+                const files = await picker.ids();
+                await app.api("POST", `/formhire/requests/${r.id}/entry`, { text: body, link, files });
+                await wait.finish();
                 sfx.play("success");
                 toast(myEntry ? "Entry saved" : "Entry sent in!", `${r.poster.displayName} can see it now.`);
                 reload();
             } catch (err) {
+                wait.close();
                 await errorDialog(err);
                 if (/banned/.test(err.message)) location.reload();
             }

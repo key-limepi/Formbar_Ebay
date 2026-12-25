@@ -187,6 +187,7 @@ const MENUS = [
                 ${h("When it's your listing")}
                 ${buttons([
                     [btn("Change Price"), "Change Price", "Sets a new Buy It Now price. Answer any waiting offers first."],
+                    [btn("Auto Price Drop"), "Auto Price Drop", "Lowers the price by an amount you pick every few days, and stops at your lowest price."],
                     [btn("Add Discount"), "Add Discount", "Takes a percentage off and shows the old price crossed out."],
                     [btn("Add Tags"), "Add Tags", "Adds up to 3 labels so buyers can find it."],
                     [btn("Promote Listing"), "Promote Listing", "Pays to show it at the top of the Shop."],
@@ -342,6 +343,13 @@ const MENUS = [
                         "Not selling? Lower the price or add a discount. Everyone watching gets a notice, and it shows a <b>Price dropped</b> label for 3 days.",
                         "Open <b>More Details</b> on your listing to see how many people viewed it and are watching.",
                     ])}
+                    ${h("Lower the price automatically")}
+                    ${steps([
+                        ["Turn it on", "Tick <b>Lower the price automatically</b> when you list, or tap <b>Auto Price Drop</b> on your listing later. It's for Buy It Now listings.", btn("Auto Price Drop")],
+                        ["Pick how much and how often", "For example, 10 digipogs every 3 days."],
+                        ["Pick your lowest price", "The price never goes below it. It's the price buyers pay, so think about the fees too."],
+                    ])}
+                    <p>Watchers get a notice each time, but buyers can't see that more drops are coming. It waits while you have offers to answer, and you can turn it off any time.</p>
                     ${h("When it sells")}
                     ${list([
                         "<b>Buy It Now:</b> you're paid right away and Fbay delivers the item. You don't have to do anything.",
@@ -382,6 +390,7 @@ const MENUS = [
                         "<b>Always add a picture.</b> A listing with a cover picture stands out from a plain one.",
                         "<b>Put what people search for in the title.</b> Search looks at your title and description.",
                         "<b>Sell bundles.</b> Several cheap items in one listing can be easier to sell than one at a time. Use the Bundle or Bulk Deal tag.",
+                        "<b>Start a bit high and use Auto Price Drop.</b> Someone who really wants it may pay full price, and if not, it comes down by itself.",
                         "<b>List when people are online.</b> New listings show on the home page under Just Listed, but only the newest 4.",
                     ])}
                     ${h("Get to the top of the Shop for free")}
@@ -491,7 +500,7 @@ const MENUS = [
                     ["Find a service", "Browse by category, or set a max price and max days."],
                     ["Pick a tier and tap Order", "Say exactly what you want: size, colors, style and what it's for. Your PIN is checked, but <b>nothing is charged</b>."],
                     ["Wait for the seller to accept", "Then use the messages on the order to share ideas."],
-                    ["Check the work", "When it's delivered, open the link and look it over. Ask for changes if it isn't right."],
+                    ["Check the work", "When it's delivered, tap a picture to see it at full size, or open the link. Ask for changes if it isn't right. Tap <b>Download</b> to save the original."],
                     ["Approve and pay", `You have ${c.paymentHours} hours to pay after it's delivered. Leave a rating too.`],
                 ])}
                 ${warn("If you don't pay in time, the seller can report it. You'd get a 1-star rating and be banned from Formhire until you pay.")}
@@ -506,7 +515,7 @@ const MENUS = [
                     ["Set your tiers", "Basic is required. Standard and Premium are optional, and each has its own price and number of days."],
                     ["Add pictures", "Show up to 4. The first one is the cover."],
                     ["Tap Post Service", "Your service shows up in Browse right away.", btn("Post Service", "primary")],
-                    ["When an order comes in", "Accept it, do the work, then send it with a note and a link. You're paid when the buyer approves."],
+                    ["When an order comes in", "Accept it, do the work, then tap <b>Add pictures</b> to send up to 6 pictures at full quality (10 MB each). For anything else, like music or a game, paste a link. You're paid when the buyer approves."],
                 ])}
                 ${tip("Give yourself an extra day. Delivering early makes people happy, and delivering late doesn't.")}
                 ${go("#/formhire/new", "Offer a service")}`,
@@ -517,7 +526,7 @@ const MENUS = [
                 body: () => `${h("Post a request")}
                 ${steps([
                     ["Say what you need", "Give it a title, the details, a reward and a deadline. The reward isn't taken until you pick a winner."],
-                    ["Get entries", "Anyone can send one in with a link to their work. Only you can see them until you pick."],
+                    ["Get entries", "Anyone can send one in with pictures or a link to their work. Only you can see them until you pick."],
                     ["Pick a winner", "You can pick any time. After the deadline you have 3 days, or it counts as not paying."],
                 ])}
                 <p>Need more time? Tap <b>Extend deadline</b>. A request can stay open for up to 30 days in total.</p>
