@@ -212,10 +212,19 @@ async function main() {
     setInterval(() => {
         try {
             formhire.requests.sweep();
+            formhire.sendPayReminders();
         } catch (err) {
             console.error("[fbay] formhire request check failed", err);
         }
     }, 60_000).unref?.();
+    // Ending-soon notices for watchers and late-payment notices for sellers.
+    setInterval(() => {
+        try {
+            market.sendTimedNotices();
+        } catch (err) {
+            console.error("[fbay] timed notices failed", err);
+        }
+    }, 30_000).unref?.();
     setInterval(() => market.processPayouts().catch((err) => console.error("[fbay] payouts failed", err)), 5000);
     market.processPayouts().catch((err) => console.error("[fbay] payouts failed", err));
     setInterval(() => {

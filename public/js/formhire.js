@@ -367,10 +367,12 @@ async function renderBrowse(params) {
     const q = params.get("q") || "";
     const category = params.get("category") || "";
     const sort = params.get("sort") || "new";
-    const data = await app.api("GET", `/formhire/gigs?${new URLSearchParams({ q, category, sort })}`);
+    const maxPrice = params.get("maxPrice") || "";
+    const maxDays = params.get("maxDays") || "";
+    const data = await app.api("GET", `/formhire/gigs?${new URLSearchParams({ q, category, sort, maxPrice, maxDays })}`);
     const title = category ? data.categories[category] || "Browse" : q ? `"${q}"` : "All Services";
     app.chrome({ title, back: "#/formhire", backLabel: "Home" });
-    const link = (over) => `#/formhire/browse?${new URLSearchParams(Object.fromEntries(Object.entries({ q, category, sort, ...over }).filter(([, v]) => v)))}`;
+    const link = (over) => `#/formhire/browse?${new URLSearchParams(Object.fromEntries(Object.entries({ q, category, sort, maxPrice, maxDays, ...over }).filter(([, v]) => v)))}`;
     app.view.innerHTML = `<div class="filters">
             <form class="search-box" id="fv-search" role="search">
                 <input class="field search" name="q" type="search" value="${esc(q)}" placeholder="Search Formhire..." aria-label="Search services">
@@ -382,15 +384,17 @@ async function renderBrowse(params) {
             <select class="field" name="sort" form="fv-search">${[["new", "Newest"], ["top", "Top rated"], ["cheap", "Price: low to high"], ["fast", "Fastest delivery"]]
                 .map(([k, l]) => `<option value="${k}"${k === sort ? " selected" : ""}>${l}</option>`)
                 .join("")}</select>
+            <input class="field fv-max" name="maxPrice" type="number" min="1" step="1" form="fv-search" value="${esc(maxPrice)}" placeholder="Max price" aria-label="Max price in digipogs">
+            <input class="field fv-max" name="maxDays" type="number" min="1" step="1" form="fv-search" value="${esc(maxDays)}" placeholder="Max days" aria-label="Max delivery days">
         </div>
         ${grid(data.gigs, `Nothing here yet.${app.state.user ? `<br><a href="#/formhire/new">Offer this service yourself</a>` : ""}`)}`;
     const form = $("#fv-search");
     form.onsubmit = (e) => {
         e.preventDefault();
         const f = new FormData(form);
-        location.hash = link({ q: f.get("q").trim(), category: f.get("category"), sort: f.get("sort") });
+        location.hash = link({ q: f.get("q").trim(), category: f.get("category"), sort: f.get("sort"), maxPrice: f.get("maxPrice"), maxDays: f.get("maxDays") });
     };
-    app.view.querySelectorAll("select[form=fv-search]").forEach((sel) => (sel.onchange = () => form.requestSubmit()));
+    app.view.querySelectorAll("select[form=fv-search], input[form=fv-search]").forEach((sel) => (sel.onchange = () => form.requestSubmit()));
 }
 
 async function renderGig(id) {
@@ -750,9 +754,10 @@ async function renderOrder(id) {
             ${o.deliveredAt ? "" : `<button class="btn danger" data-act="cancel">Cancel order</button>`}`;
     } else if (!seller && ["delivered", "unpaid"].includes(o.status)) {
         panel = `<p><b>Your work is here!</b> If you're happy with it, approve it and pay <b>${esc(cost)}</b>. If not, ask for changes.</p>
+            ${o.status === "delivered" && o.payBy ? `<p>Time left to pay: <span class="countdown" data-ends="${esc(o.payBy)}">${timeLeft(o.payBy)}</span></p>` : ""}
             <div class="fv-rate"><span>Rate ${esc(o.seller.displayName)}</span> ${starPicker()}</div>
             <input class="field" id="fv-review" maxlength="500" placeholder="Write a review (optional)">
-            <div class="row"><button class="btn primary" data-act="approve">Approve &amp; pay</button><button class="btn" data-act="changes">Ask for changes</button></div>`;
+            <div class="row"><button class="btn primary" data-act="approve">Approve &amp; pay</button><button class="btn" data-act="changes"${o.revisionsLeft ? "" : " disabled"}>Ask for changes (${o.revisionsLeft} left)</button></div>`;
     } else if (!seller && o.status === "completed" && !o.review) {
         panel = `<p>Paid and done. How did it go?</p><div class="fv-rate">${starPicker()}</div>
             <input class="field" id="fv-review" maxlength="500" placeholder="Write a review (optional)">
@@ -800,7 +805,10 @@ async function renderOrder(id) {
     const stars = () => Number($(".star-picker")?.dataset.stars) || null;
     const acts = {
         accept: () => post("accept"),
-        decline: async () => (await confirm("Decline this order?", "<p>The buyer isn't charged anything.</p>", "Decline", "Back")) && post("decline"),
+        decline: async () => {
+            const values = await app.formDialog({ title: "Decline this order?", body: `<p>The buyer isn't charged anything.</p><label>Reason (shown to them)<input class="field" name="reason" maxlength="300" placeholder="Optional"></label>`, ok: "Decline", danger: true });
+            if (values) post("decline", { reason: values.reason });
+        },
         cancel: async () => (await confirm("Cancel this order?", "<p>Nothing has been charged, so nothing needs refunding.</p>", "Cancel order", "Keep it")) && post("cancel"),
         deliver: () => post("deliver", { text: $("#fv-deliver-text").value, link: $("#fv-deliver-link").value }),
         unpaid: async () => (await confirm("Report not paid?", "<p>The order gets an unpaid mark on the buyer's Formhire profile. They can still pay it.</p>", "Report", "Back")) && post("unpaid"),

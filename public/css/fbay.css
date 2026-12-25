@@ -5537,3 +5537,53 @@ a.admin-stat { color: inherit; text-decoration: none; }
 [data-theme="dark"] .showcase-accent {
     background: rgb(255 255 255 / 0.06);
 }
+/* Status colors on listing chips: red = needs action, green = done, grey = ended. */
+.type-chip.status-awaiting_payment,
+.type-chip.status-unpaid {
+    background: var(--bad);
+}
+.type-chip.status-sold,
+.type-chip.status-traded {
+    background: var(--good);
+}
+.type-chip.status-refunded {
+    background: #e0a800;
+}
+
+/* "Ends soon" on auctions in their last hour, and "Price dropped" after a price cut. */
+.type-chip.ends-soon {
+    background: var(--bad);
+}
+.type-chip.price-drop {
+    background: var(--good);
+}
+
+/* Diagonal "Sold" ribbon across the corner of a sold listing's picture. */
+.sold-ribbon {
+    position: absolute;
+    top: 12px;
+    right: -30px;
+    width: 110px;
+    transform: rotate(35deg);
+    background: var(--good);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    text-align: center;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    padding: 2px 0;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    z-index: 2;
+    pointer-events: none;
+}
+
+/* Min/max price boxes beside the shop's sort menu. */
+.price-range {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.price-range .field {
+    width: 86px;
+}

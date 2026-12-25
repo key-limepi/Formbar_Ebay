@@ -151,7 +151,7 @@ export async function renderRequest(id) {
     let action = "";
     if (!me) action = `<a class="btn primary big wide" href="#/login?next=${encodeURIComponent(location.hash)}">Sign in to send in an entry</a>`;
     else if (r.mine) {
-        if (r.status === "open") action = `<p class="muted">${r.entries ? "Pick the entry you like best below. You can pick one any time." : "No entries yet."}</p>${r.entries ? "" : `<button class="btn wide danger" id="rq-close">Close request</button>`}`;
+        if (r.status === "open") action = `<p class="muted">${r.entries ? "Pick the entry you like best below. You can pick one any time." : "No entries yet."}</p>${r.entries ? "" : `<button class="btn wide danger" id="rq-close">Close request</button>`}${r.maxExtendDays ? `<button class="btn wide" id="rq-extend">Extend deadline</button>` : ""}`;
         else if (r.status === "choosing" || r.status === "unpaid") action = `<p><b>Entries are closed.</b> Pick a winner below${r.status === "choosing" ? ` within <span class="countdown" data-ends="${esc(r.pickBy)}">${timeLeft(r.pickBy)}</span>` : ""}.</p>`;
     } else if (r.status === "open") {
         action = myEntry
@@ -197,6 +197,19 @@ export async function renderRequest(id) {
             if (!(await confirm("Close this request?", "<p>Nobody has sent anything in, so nothing is paid.</p>", "Close it", "Keep it"))) return;
             try {
                 await app.api("POST", `/formhire/requests/${r.id}/close`);
+                reload();
+            } catch (err) {
+                errorDialog(err);
+            }
+        });
+    $("#rq-extend") &&
+        ($("#rq-extend").onclick = async () => {
+            const values = await app.formDialog({ title: "Extend deadline", body: `<p>Give people more time to send in entries. You can add up to ${r.maxExtendDays} day${r.maxExtendDays === 1 ? "" : "s"}.</p><label>Days to add<input class="field" name="days" type="number" min="1" max="${r.maxExtendDays}" step="1" value="1"></label>`, ok: "Extend" });
+            if (!values) return;
+            try {
+                await app.api("POST", `/formhire/requests/${r.id}/extend`, { days: Number(values.days) });
+                sfx.play("success");
+                toast("Deadline extended", "Entries stay open longer.");
                 reload();
             } catch (err) {
                 errorDialog(err);

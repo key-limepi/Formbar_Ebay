@@ -62,6 +62,7 @@ async function drawOverview() {
             ${stat("Paused services", n("formhire_gigs", ["paused"]), "#/formhire/admin/services?status=paused")}
             ${stat("Orders going", n("formhire_orders", ["requested", "active", "delivered"]), "#/formhire/admin/orders")}
             ${stat("Orders done", n("formhire_orders", ["completed"]), "#/formhire/admin/orders?status=completed", "All time")}
+            ${stat("Overdue orders", data.overdue, "#/formhire/admin/orders?status=overdue")}
             ${stat("Unpaid orders", n("formhire_orders", ["unpaid"]), "#/formhire/admin/orders?status=unpaid")}
             ${stat("Open requests", n("formhire_requests", ["open", "choosing"]), "#/formhire/admin/requests?status=open")}
             ${stat("Unpaid requests", n("formhire_requests", ["unpaid"]), "#/formhire/admin/requests?status=unpaid")}

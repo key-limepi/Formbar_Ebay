@@ -558,12 +558,19 @@ function privateTag() {
  * @param {Object} l - Listing.
  * @returns {string}
  */
+/** Auctions with less than this left get an "Ends soon" chip. */
+const ENDS_SOON_MS = 60 * 60 * 1000;
+/** Plain words for listing statuses on chips. */
+const STATUS_LABELS = { awaiting_payment: "Waiting for payment", sold: "Sold", traded: "Traded", canceled: "Ended", ended: "No bids", unpaid: "Not paid", refunded: "Refunded", removed: "Removed" };
+
 function listingCard(l) {
     let line2 = `<span class="type-chip ${l.type}">${TYPE_LABELS[l.type]}</span>`;
     if (l.promoted) line2 = `${promotedTag()} ${line2}`;
     if (l.private) line2 = `${privateTag()} ${line2}`;
     if (l.tags?.length) line2 += ` ${l.tags.map((k) => tagChip(k)).join(" ")}`;
-    if (l.status !== "active") line2 += ` <span class="type-chip status">${esc(l.status.replace("_", " "))}</span>`;
+    if (l.status !== "active") line2 += ` <span class="type-chip status status-${esc(l.status)}">${esc(STATUS_LABELS[l.status] || l.status.replace("_", " "))}</span>`;
+    if (l.status === "active" && l.priceDropped) line2 += ` <span class="type-chip price-drop">Price dropped</span>`;
+    if (l.status === "active" && l.type === "auction" && new Date(l.endsAt).getTime() - Date.now() < ENDS_SOON_MS) line2 += ` <span class="type-chip ends-soon">Ends soon</span>`;
     if (l.status === "awaiting_payment" && state.user && l.winner?.id === state.user.id) line2 += ` <b style="color:var(--bad)">Pay by <span class="countdown" data-ends="${esc(l.payBy)}">${timeLeft(l.payBy)}</span></b>`;
     else if (l.type === "auction") line2 += ` <span class="countdown" data-ends="${esc(l.endsAt)}">${timeLeft(l.endsAt)}</span> left · ${l.bidCount} bid${l.bidCount === 1 ? "" : "s"}`;
     else if (l.type === "sale" && l.acceptOffers) line2 += ` <span class="muted">or Best Offer</span>`;
@@ -575,8 +582,10 @@ function listingCard(l) {
     else price = `<b>Open to trades</b>`;
     if (l.status !== "active" && l.finalPrice != null && l.winner) price = `Sold for <b>${fmt(l.finalPrice)}</b>`;
 
+    const done = l.status === "sold" || l.status === "traded" ? `<span class="sold-ribbon">${l.status === "traded" ? "Traded" : "Sold"}</span>` : "";
+    const artHTML = art(cover(l), { qty: l.quantity });
     return `<a class="card hoverable listing-card${l.promoted ? " promoted" : ""}" href="#/listing/${l.id}">
-        ${art(cover(l), { qty: l.quantity })}
+        ${done ? artHTML.replace(/<\/div>\s*$/, `${done}</div>`) : artHTML}
         <div class="info">
             <div class="title">${listingTitle(l)}</div>
             <div class="meta">
@@ -686,13 +695,15 @@ async function renderShop(params) {
     const tag = state.config.tags?.[params.get("tag")] ? params.get("tag") : "";
     const sort = params.get("sort") || (type === "auction" ? "ending" : "popular");
     const page = Number(params.get("page") || 1);
+    const minPrice = Number.parseInt(params.get("minPrice"), 10) > 0 ? String(Number.parseInt(params.get("minPrice"), 10)) : "";
+    const maxPrice = Number.parseInt(params.get("maxPrice"), 10) > 0 ? String(Number.parseInt(params.get("maxPrice"), 10)) : "";
     const titles = { "": "Popular Listings", sale: "Buy It Now", auction: "Auctions", trade: "Trades" };
     const title = search ? `Search: ${search}` : tag ? `Tagged: ${state.config.tags[tag].label}` : titles[type] || "Shop";
 
-    const q = new URLSearchParams({ type, search, category, tag, sort, page, pageSize: 10 });
+    const q = new URLSearchParams({ type, search, category, tag, sort, page, pageSize: 10, minPrice, maxPrice });
     const data = await api("GET", `/listings?${q}`);
     const go = (changes) => {
-        const next = new URLSearchParams({ type, search, category, tag, sort, page: 1, ...changes });
+        const next = new URLSearchParams({ type, search, category, tag, sort, minPrice, maxPrice, page: 1, ...changes });
         for (const [k, v] of [...next]) if (!v) next.delete(k);
         location.hash = `#/shop?${next}`;
     };
@@ -725,6 +736,13 @@ async function renderShop(params) {
             <select class="field" id="sort">${Object.entries({ popular: "Most popular", newest: "Newest", ending: "Ending soonest", price_low: "Price: low to high", price_high: "Price: high to low" })
                 .map(([k, v]) => `<option value="${k}"${k === sort ? " selected" : ""}>${v}</option>`)
                 .join("")}</select>
+            <form class="price-range" id="price-range" aria-label="Price range">
+                <input class="field" id="min-price" type="number" min="1" step="1" inputmode="numeric" placeholder="Min" value="${esc(minPrice)}" aria-label="Lowest price in digipogs">
+                <span aria-hidden="true">to</span>
+                <input class="field" id="max-price" type="number" min="1" step="1" inputmode="numeric" placeholder="Max" value="${esc(maxPrice)}" aria-label="Highest price in digipogs">
+                <button class="btn" type="submit" data-sfx="select">Go</button>
+                ${minPrice || maxPrice ? `<button class="btn" type="button" id="clear-price">Clear</button>` : ""}
+            </form>
         </div>
         <div class="list-shell">
             <div class="listing-list">${
@@ -732,7 +750,9 @@ async function renderShop(params) {
                     ? data.listings.map(listingCard).join("")
                     : search
                       ? `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>No listings match “${esc(search)}”.<br><button class="btn" style="margin-top:14px" id="clear-search">Clear search</button></div>`
-                      : `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>Nothing here yet.<br><a class="btn" style="margin-top:14px" href="#/sell">Sell something</a></div>`
+                      : minPrice || maxPrice
+                        ? `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>Nothing in that price range.<br><button class="btn" style="margin-top:14px" id="clear-price-empty">Show all prices</button></div>`
+                        : `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>Nothing here yet.<br><a class="btn" style="margin-top:14px" href="#/sell">Sell something</a></div>`
             }</div>
         </div>
         ${pager}`;
@@ -743,9 +763,18 @@ async function renderShop(params) {
         go({ search: $("#search").value.trim() });
     };
     $("#clear-search") && ($("#clear-search").onclick = () => go({ search: "" }));
+    $("#clear-price-empty") && ($("#clear-price-empty").onclick = () => go({ minPrice: "", maxPrice: "" }));
     $("#category").onchange = (e) => go({ category: e.target.value });
     $("#tag").onchange = (e) => go({ tag: e.target.value });
     $("#sort").onchange = (e) => go({ sort: e.target.value });
+    $("#price-range").onsubmit = (e) => {
+        e.preventDefault();
+        let lo = Number.parseInt($("#min-price").value, 10) || "";
+        let hi = Number.parseInt($("#max-price").value, 10) || "";
+        if (lo && hi && lo > hi) [lo, hi] = [hi, lo];
+        go({ minPrice: String(lo), maxPrice: String(hi) });
+    };
+    $("#clear-price") && ($("#clear-price").onclick = () => go({ minPrice: "", maxPrice: "" }));
     const toPage = (p) => go({ page: p });
     $("#page-prev") && ($("#page-prev").onclick = () => toPage(data.page - 1));
     $("#page-next") && ($("#page-next").onclick = () => toPage(data.page + 1));
@@ -780,7 +809,7 @@ async function renderListing(id) {
         } else if (l.isSeller) {
             pricePanel = `<div class="panel"><h3>Waiting for payment</h3>
                 <p style="font-size:18px"><b>${esc(l.winner.displayName)}</b> owes <b>${pogs(l.finalPrice)}</b>. They have until ${due.toLocaleString()}.</p>
-                ${l.canCancelUnpaid ? `<p class="muted">Time is up. You can cancel the sale and get your item back.</p><button class="btn danger" id="unpaid-btn">Cancel Unpaid Sale</button>` : ""}</div>`;
+                ${l.canCancelUnpaid ? `<p class="muted">Time is up. You can cancel the sale and get your item back.</p><button class="btn danger" id="unpaid-btn">Cancel Unpaid Sale</button>` : `<button class="btn" id="remind-btn"${l.canRemind ? "" : " disabled"}>Remind Buyer</button>${l.canRemind ? "" : ` <span class="muted">You sent a reminder recently.</span>`}`}</div>`;
         } else {
             pricePanel = `<div class="panel"><h3>Sold, pending payment</h3><p style="font-size:18px">Won by <b>${esc(l.winner.displayName)}</b> for <b>${pogs(l.finalPrice)}</b>.</p></div>`;
         }
@@ -808,7 +837,8 @@ async function renderListing(id) {
             : l.canRequestRefund
               ? `<button class="btn" id="refund-request-btn">Refund Request</button>`
               : "";
-        pricePanel = `<div class="panel"><h3>This listing has ended</h3><p style="font-size:18px">${outcome}</p>${refundPart}</div>`;
+        const relist = l.isSeller && ["canceled", "ended", "unpaid"].includes(l.status) ? `<p class="muted">Got the item back? List it again with the same details.</p><button class="btn primary" id="relist-btn">Relist</button>` : "";
+        pricePanel = `<div class="panel"><h3>This listing has ended</h3><p style="font-size:18px">${outcome}</p>${refundPart}${relist}</div>`;
     } else if (l.type === "sale") {
         const priceLine = l.discountPercent ? `<s>${fmt(l.originalPrice)}</s> ${fmt(l.price)} Digipogs` : `${fmt(l.price)} Digipogs`;
         actions = canAct
@@ -850,6 +880,7 @@ async function renderListing(id) {
         l.isSeller && active
             ? `<div class="panel"><h3>Your listing</h3><p class="muted">Your item is held safely by Fbay. Ending the listing sends it back to your inventory${l.type === "auction" ? " (only before the first bid)" : ""}.</p>
                ${l.type === "sale" ? `<p>${l.discountPercent ? `Current discount: <b>${l.discountPercent}% off</b> (${fmt(l.price)} instead of ${fmt(l.originalPrice)}).` : "Add a percentage discount to help your listing sell."}</p>
+               <button class="btn" id="price-btn">Change Price</button>
                <button class="btn" id="discount-btn">${l.discountPercent ? "Change Discount" : "Add Discount"}</button>` : ""}
                ${l.allowedViewers ? `<p>${privateTag()} Only you and ${l.allowedViewers.map((v) => `<b>${esc(v.displayName)}</b> <span class="muted">(ID ${v.id})</span>`).join(", ")} can see this listing.</p>` : ""}
                ${l.private ? "" : `<p>${l.promotion?.running ? `${promotedTag()} <b>${fmt(l.promotion.impressions - l.promotion.impressionsLeft)} of ${fmt(l.promotion.impressions)}</b> impressions shown. It shows at the top of browse and search for everyone else until they run out.` : "Promote your listing to show it at the top of browse and search, with a Promoted tag, like an ad."}</p>`}
@@ -1012,6 +1043,25 @@ async function renderListing(id) {
             if (!(await confirm("Cancel this sale?", `<p>${esc(l.winner.displayName)} didn't pay. ${esc(l.title)} will go back to your inventory and they get an unpaid mark.</p>`, "Cancel Sale", "Keep Waiting"))) return;
             await run(() => api("POST", `/listings/${l.id}/cancel-unpaid`), "Sale canceled. Your item is on its way back.");
         });
+    $("#remind-btn") &&
+        ($("#remind-btn").onclick = () => run(() => api("POST", `/listings/${l.id}/remind`), `${l.winner.displayName} got a reminder to pay.`));
+    $("#relist-btn") && ($("#relist-btn").onclick = () => relistFlow(l));
+    $("#price-btn") &&
+        ($("#price-btn").onclick = async () => {
+            let value = String(l.originalPrice);
+            const ok = await dialog({
+                title: "Change the price",
+                left: true,
+                body: `<label>New price (digipogs)<input class="field" id="new-price" type="number" min="1" step="1" value="${l.originalPrice}" required></label>
+                    <p class="muted">${l.discountPercent ? `Your ${l.discountPercent}% discount still comes off this price. ` : ""}People watching this listing get a notice if the price goes down.</p>`,
+                actions: [{ label: "Cancel", value: false }, { label: "Save Price", value: true, primary: true }],
+                onMount: (root) => root.querySelector("#new-price")?.addEventListener("input", (event) => (value = event.target.value)),
+            });
+            if (!ok) return;
+            const price = Number(value);
+            if (!Number.isInteger(price) || price < 1) return errorDialog("Enter a whole price of at least 1 digipog.");
+            await run(() => api("POST", `/listings/${l.id}/price`, { price }), "Price updated.");
+        });
     $("#bid-btn") && ($("#bid-btn").onclick = () => bidFlow(l, Number($("#bid-amount").value), $("#bid-max").checked));
     // Ticking "max bid" while winning means raising your max, which starts above your current max.
     $("#bid-max") &&
@@ -1119,6 +1169,42 @@ async function renderListing(id) {
         } catch (err) {
             errorDialog(err);
         }
+    }
+}
+
+/**
+ * Start a new listing with an ended listing's details filled in. The item has to be back in the
+ * seller's Formbar inventory first.
+ * @param {Object} l - The ended listing.
+ */
+async function relistFlow(l) {
+    try {
+        const { items } = await api("GET", "/inventory");
+        const item = items.find((i) => i.id === l.item.id);
+        if (!item) return errorDialog(`${l.item.name} isn't back in your Formbar inventory yet. Check My Fbay → Deliveries, then try again.`);
+        state.sell = {
+            step: 3,
+            inventory: items,
+            item,
+            type: l.type,
+            tags: l.tags.filter((k) => !state.config.tags[k]?.adminOnly),
+            photos: l.photos || [],
+            prefill: {
+                title: l.title,
+                quantity: Math.min(l.quantity, item.quantity),
+                category: l.category,
+                description: l.description,
+                price: l.originalPrice ?? "",
+                acceptOffers: l.acceptOffers,
+                startPrice: l.startPrice ?? "",
+                minIncrement: l.minIncrement ?? "",
+                buyNowPrice: l.type === "auction" ? l.price ?? "" : "",
+                tradeWants: l.tradeWants,
+            },
+        };
+        location.hash = "#/sell";
+    } catch (err) {
+        errorDialog(err);
     }
 }
 
@@ -1655,6 +1741,16 @@ async function renderSell() {
             <label class="full" id="private-ids"${s.private ? "" : " hidden"}>Who can see it (user IDs, separated by commas, up to ${state.config.maxAllowedViewers})<input class="field" name="allowedIds" placeholder="e.g. 12, 34" value="${esc(s.allowedIds || "")}"></label>
             <div class="full"><div class="photos-label">Pictures <span class="muted">(up to 4 photos from the ${esc(state.config.stockPhotos || "stock")} photo library or symbols and colors, optional; the first one is the cover)</span></div><div class="photo-strip" id="photo-strip"></div></div>
         </form>`;
+        if (s.prefill) {
+            const form = $("#sell-form");
+            for (const [name, v] of Object.entries(s.prefill)) {
+                const field = form.elements[name];
+                if (!field || v == null) continue;
+                if (field.type === "checkbox") field.checked = Boolean(v);
+                else field.value = String(v);
+            }
+            s.prefill = null;
+        }
         if (s.type !== "trade") {
             const drawPriceCheck = async () => {
                 const category = $("#sell-form [name=category]").value;
@@ -4111,6 +4207,15 @@ $("#btn-help").onclick = () =>
             <li>Every purchase includes a <b>${state.config.taxPercent}% Fbay sales tax</b> paid into Formbar pool #${state.config.taxPoolId}. Formbar also takes its own ${state.config.formbarTransferTaxPercent}% on every digipog transfer.</li>
             <li>Every payment needs your <b>Formbar PIN</b>. It goes straight to Formbar and is never saved.</li>
             <li>Check <b>My Fbay → Deliveries</b> to see everything Fbay has sent you.</li>
+        </ul>
+        <h3 style="margin:16px 0 6px">Staying safe</h3>
+        <ul class="help-list">
+            <li><b>Watch</b> a listing to get a notice when its price drops, when an auction is about to end, or when it sells.</li>
+            <li><b>Pay on time.</b> Not paying gives you a 1-star rating. Not paying for an auction you won also bans you from Fbay until you pay.</li>
+            <li>Sellers can send you one reminder to pay every few hours. If time runs out, they can cancel the sale.</li>
+            <li>Something wrong with a seller or listing? Use <b>Report</b> on their profile or the listing. Admins read every report.</li>
+            <li>Banned and think it was a mistake? You can <b>appeal</b> once from the sign-in page.</li>
+            <li>Never share your PIN or pay anyone outside Fbay. Fbay will never ask for your PIN anywhere except the keypad.</li>
         </ul>`,
     });
 

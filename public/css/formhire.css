@@ -685,3 +685,6 @@ a.tab {
 /* The Formhire ban screen: everything centered, so the appeal box sits in the middle. */
 .fv-banned .wii-error-body { padding-left: 7.5%; padding-right: 7.5%; text-align: center; }
 .fv-banned .wii-error-mascot { margin-left: auto; margin-right: auto; }
+
+/* Max price and max days, beside the sort on Browse Services. */
+.filters input.fv-max { width: 130px; flex: 0 0 auto; }
