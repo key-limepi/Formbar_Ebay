@@ -1372,7 +1372,7 @@ async function placeOrder(target, q) {
             failed = r.failed;
             state.cartCount = r.cart.count;
         } else {
-            await api("POST", `/listings/${target.listingId}/${target.mode}`, { pin, promoCode });
+            await api("POST", `/listings/${target.listingId}/${target.mode}`, { pin, promoCode, expectedPrice: q.subtotal });
             bought = q.items.map((i) => ({ id: i.id, title: i.title, price: i.charge }));
         }
         await wait.finish();

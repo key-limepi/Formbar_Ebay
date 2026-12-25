@@ -81,7 +81,7 @@ export default function Checkout({ parts }) {
                 failed = r.failed;
                 setMe((m) => ({ ...m, cartCount: r.cart.count }));
             } else {
-                await api("POST", `/listings/${target.listingId}/${target.mode}`, { pin, promoCode });
+                await api("POST", `/listings/${target.listingId}/${target.mode}`, { pin, promoCode, expectedPrice: q.subtotal });
                 bought = q.items.map((i) => ({ id: i.id, title: i.title, item: i.item, price: i.charge }));
             }
             await wait.finish();

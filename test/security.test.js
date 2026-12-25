@@ -36,3 +36,27 @@ test("a checkout quote doesn't show a private listing to someone it isn't shared
     assert.throws(() => market.quote(users[4], { mode: "buy", listingId: l.id }), /not found/);
     assert.equal(market.quote(users[3], { mode: "buy", listingId: l.id }).items.length, 1);
 });
+
+test("only an owner can add data from a file, so an added admin can't make more admins", async () => {
+    const { Admin } = require("../lib/admin");
+    const { exportTables } = require("../lib/snapshot");
+    const { market, users } = await setup();
+    const admin = new Admin({ market, formbar: market.formbar, adminIds: [6] });
+    admin.grantAdmin(users[6], 3);
+    // What a (demo) non-owner admin could send to make user 4 an admin too.
+    const tables = exportTables(market.db);
+    const forged = { tables: { admins: [{ ...tables.admins[0], user_id: 4 }] } };
+    assert.throws(() => admin.importData(users[3], forged), /Only Fbay's owners/);
+    assert.equal(admin.isAdmin(4), false, "nothing was added");
+    assert.deepEqual(admin.importData(users[6], forged).admins, { added: 1, skipped: 0 });
+});
+
+test("very long text is checked quickly and can't crash the filter", () => {
+    const { checkText } = require("../lib/moderation");
+    const started = Date.now();
+    for (const piece of ["a", "a.", "+", "xq", "*a"]) assert.equal(checkText(piece.repeat(30000)).ok, true);
+    assert.ok(Date.now() - started < 3000, "long text doesn't hold up the server");
+    assert.equal(checkText("f*ck").ok, false);
+    assert.equal(checkText("write to bob@example.com").ok, false);
+    assert.equal(checkText(".bob at example dot com").ok, false);
+});

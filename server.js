@@ -107,6 +107,12 @@ async function main() {
 
     const app = express();
     app.disable("x-powered-by");
+    // Baseline browser protections on every response: no MIME sniffing, no showing Fbay inside
+    // another site's frame (clickjacking), and no full page addresses sent to other sites.
+    app.use((req, res, next) => {
+        res.set({ "X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "strict-origin-when-cross-origin" });
+        next();
+    });
     // Fbay normally sits behind one reverse proxy, which tells it the visitor's real address. With
     // no proxy in front, set FBAY_TRUST_PROXY=false, or anyone could fake their address in an
     // X-Forwarded-For header and get around the sign-in and secret-code rate limits.
@@ -116,7 +122,6 @@ async function main() {
     const smallJson = express.json({ limit: "64kb" });
     const importJson = express.json({ limit: "20mb" });
     const pictureJson = express.json({ limit: "5mb" });
-    app.use((req, res, next) => (req.path === "/api/admin/import" ? importJson : req.path === "/api/ads/picture" ? pictureJson : smallJson)(req, res, next));
     const sessionStore = new SqliteSessionStore(db);
     setInterval(() => sessionStore.prune(), 60 * 60 * 1000).unref();
     app.use(
@@ -133,6 +138,13 @@ async function main() {
             cookie: { httpOnly: true, secure: isProduction ? true : "auto", sameSite: "lax", maxAge: 1000 * 60 * 60 * 24 * 30 },
         })
     );
+    // The big limits are only for the people who can use those routes (this runs after the session
+    // is loaded), so a stranger can't make the server read 20 MB of JSON it would then turn away.
+    app.use((req, res, next) => {
+        const userId = req.session?.user?.id;
+        const parser = req.path === "/api/admin/import" && admin.isOwner(userId) ? importJson : req.path === "/api/ads/picture" && userId ? pictureJson : smallJson;
+        parser(req, res, next);
+    });
     const uploads = new Uploads({ db, dir: path.join(path.dirname(path.resolve(dbPath)), "uploads") });
     const ads = new Ads({ market, formbar, admin, uploads });
     const colorShop = new ColorShop({ market, formbar, prices: appConfig.colorShop });
@@ -168,7 +180,13 @@ async function main() {
         const site = formhireSheet ? "formhire" : "fbay";
         const hue = colorShop.wearing(req.session?.user?.id, site).accentHue;
         if (hue === PURPLE_HUE) return next();
-        const file = path.join(publicDir, path.normalize(decodeURIComponent(req.path)));
+        let decoded;
+        try {
+            decoded = decodeURIComponent(req.path);
+        } catch {
+            return next(); // a malformed % escape: let the static handler answer it
+        }
+        const file = path.join(publicDir, path.normalize(decoded));
         if (!file.startsWith(publicDir + path.sep)) return next();
         fs.stat(file, (err, stat) => {
             if (err || !stat.isFile()) return next();

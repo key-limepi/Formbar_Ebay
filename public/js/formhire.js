@@ -747,7 +747,7 @@ async function renderOrder(id) {
             ${o.canReportUnpaid ? `<button class="btn danger" data-act="unpaid">Report not paid</button>` : ""}`;
     } else if (!seller && ["requested", "active"].includes(o.status)) {
         panel = `<p>${o.status === "requested" ? `Waiting for ${esc(o.seller.displayName)} to accept your order.` : `${esc(o.seller.displayName)} is working on it. Due in <span class="countdown" data-ends="${esc(o.dueAt)}">${timeLeft(o.dueAt)}</span>.`} Nothing has been charged.</p>
-            <button class="btn danger" data-act="cancel">Cancel order</button>`;
+            ${o.deliveredAt ? "" : `<button class="btn danger" data-act="cancel">Cancel order</button>`}`;
     } else if (!seller && ["delivered", "unpaid"].includes(o.status)) {
         panel = `<p><b>Your work is here!</b> If you're happy with it, approve it and pay <b>${esc(cost)}</b>. If not, ask for changes.</p>
             <div class="fv-rate"><span>Rate ${esc(o.seller.displayName)}</span> ${starPicker()}</div>
