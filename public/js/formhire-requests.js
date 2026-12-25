@@ -293,10 +293,3 @@ export async function myRequestsBody(section, rows) {
     ].join("");
     return { data, html };
 }
-
-/** For the help screen. */
-export const REQUEST_GUIDE = [
-    "<b>Requests</b> are the other way round: post what you need with a reward, like <i>Sprites for my game!</i>",
-    "Anyone can send in an entry with a link to their work before the deadline. Only you see entries until you pick a winner.",
-    "Pick the entry you like best and the winner gets the reward. Pick within 3 days of the deadline, or it shows as unpaid on your profile.",
-];

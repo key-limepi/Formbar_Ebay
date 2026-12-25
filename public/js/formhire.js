@@ -6,7 +6,7 @@ import { appealBox } from "./appeals.js";
 import { rulesAgreed } from "./rules.js";
 import { paintShowcase } from "./colors.js";
 import { setupFormhireAdmin, renderFormhireAdmin } from "./formhire-admin.js";
-import { setupRequests, renderRequests, renderRequestForm, renderRequest, requestCard, myRequestsBody, REQUEST_GUIDE } from "./formhire-requests.js";
+import { setupRequests, renderRequests, renderRequestForm, renderRequest, requestCard, myRequestsBody } from "./formhire-requests.js";
 import { esc, reviewList, profileHeader, dashHeader, groupedTabs, section, safeHref, fmt, pogs, ago, timeLeft, icon, avatar, art, feedbackBadge, starRating, starPicker, bindStarPickers, toast, dialog, confirm, errorDialog, pinPad, progress } from "./ui.js";
 
 /** Filled in by setupFormhire() with app.js helpers (api, chrome, state...). */
@@ -216,31 +216,6 @@ export async function reportUserFlow(user, place = "") {
     }
 }
 
-/** Formhire's guide, the same kind as Fbay's "How Fbay works" (the top bar's ? button opens it on Formhire). */
-export function showFormhireGuide() {
-    const c = app.state.config || {};
-    return dialog({
-        title: "How Formhire works",
-        left: true,
-        body: `<ul class="help-list">
-            <li><b>Services</b>: people offer to work on your Formbar games, draw you things, make sprites, code or music, for digipogs. Each service has a price and a delivery time.</li>
-            <li><b>Ordering</b>: tap Order and tell the seller what you need. <b>Nothing is charged when you order.</b> Your PIN is only checked so the seller knows you can pay.</li>
-            <li><b>The seller accepts or declines.</b> Once they accept, the delivery clock starts. Either of you can cancel before the work is delivered, and nothing is charged.</li>
-            <li><b>Messages</b>: each order has its own chat, so you can share ideas and answer questions while the work is being done.</li>
-            <li><b>Delivery</b>: the seller sends the finished work with a note and a link to it.</li>
-            <li><b>Approve and pay, or ask for changes.</b> If you're happy, approve it and pay with your PIN. If not, ask for changes and the order goes back to the seller.</li>
-            <li>Buyers have <b>${c.paymentHours ?? 24} hours</b> to pay after a delivery. After that, the seller can report it: the order shows as unpaid on the buyer's profile, the buyer gets a <b>1-star rating</b>, and they're <b>banned from Formhire until they pay</b>. The ban lifts by itself as soon as they pay what they owe, or if their appeal is accepted. The same goes for not picking a winner on your request in time.</li>
-            <li>Every payment includes the <b>${c.taxPercent ?? 10}% Fbay sales tax</b>, paid into Formbar pool #${c.taxPoolId ?? 77}. Formbar also takes its own ${c.formbarTransferTaxPercent ?? 10}% on every digipog transfer.</li>
-            <li><b>Rate the seller</b> when you pay, so others know who to trust.</li>
-            <li><b>Keep it friendly.</b> Messages are checked. Anything inappropriate isn't sent, and the sender is banned from Fbay for 2 hours. Phone numbers and email addresses can't be sent either.</li>
-            <li><b>One account, one profile.</b> Your Formhire profile is your Fbay profile: the same picture, and one star rating made from your Fbay ratings and Formhire reviews together. Switch between the two with the Fbay / Formhire buttons on any profile.</li>
-            <li>Someone being rude or not doing the work? Use <b>Report</b> on their profile, service or order and the Fbay admins will look at it.</li>
-            ${REQUEST_GUIDE.map((t) => `<li>${t}</li>`).join("")}
-            <li>Check <b>My Formhire</b> for everything you're buying and selling, and use <b>Offer a Service</b> to start earning.</li>
-        </ul>`,
-    });
-}
-
 const WELCOMED_KEY = "formhire.welcomed";
 
 /** The first time someone opens Formhire: welcome them and warn them it's in beta. */
@@ -259,7 +234,7 @@ async function welcomeOnce() {
             { label: "Let's Go!", value: true, primary: true },
         ],
     });
-    if (pick === "guide") showFormhireGuide();
+    if (pick === "guide") location.hash = "#/formhire/help/formhire/order";
 }
 
 /* Pages */
@@ -358,12 +333,11 @@ async function renderHome() {
             <div class="wii-menu-foot">
                 <a class="wii-foot-btn" href="#/">Back to Fbay</a>
                 ${user ? `<div class="points"><div class="amount">${fmt(app.state.digipogs)}</div><div class="label">Digipogs</div></div>` : `<a class="wii-foot-btn" href="#/login">Sign In</a>`}
-                <button class="wii-foot-btn" id="fv-guide" type="button">How It Works</button>
+                <a class="wii-foot-btn" href="#/formhire/help">How It Works</a>
             </div>
         </div>
         ${data.gigs.length ? `<div class="ending-strip"><div class="section-title">New Services</div><div class="mini-grid">${data.gigs.slice(0, 4).map(miniGig).join("")}</div></div>` : ""}
     </div>`;
-    $("#fv-guide").onclick = showFormhireGuide;
 }
 
 async function renderBrowse(params) {

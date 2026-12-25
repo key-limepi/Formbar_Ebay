@@ -5,8 +5,9 @@ import { preloadFiles } from "./preload.js";
 import { mascotHTML, mountMascots, startBuddy, mascotReact, MascotRig } from "./mascot.js";
 import { applyColors, paintShowcase } from "./colors.js";
 import { appealBox, drawAdminAppeals } from "./appeals.js";
+import { renderHelp } from "./help.js";
 import { showRules, askRules, rulesAgreed } from "./rules.js";
-import { setupFormhire, renderFormhire, setSite, drawSiteSwitch, FORMHIRE_NAV, reportUserFlow, showFormhireGuide } from "./formhire.js";
+import { setupFormhire, renderFormhire, setSite, drawSiteSwitch, FORMHIRE_NAV, reportUserFlow } from "./formhire.js";
 import { esc, dashHeader, groupedTabs, section, safeHref, fmt, pogs, timeLeft, ago, art, freezeGifs, icon, avatar, feedbackBadge, starRating, ratingBreakdown, reviewList, profileHeader, starPicker, bindStarPickers, toast, dialog, confirm, errorDialog, errorCode, pinPad, progress, payloadText } from "./ui.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -672,7 +673,7 @@ async function renderHome() {
                 ${user
                     ? `<div class="points"><div class="amount">${fmt(state.digipogs)}</div><div class="label">Digipogs</div></div>`
                     : `<a class="wii-foot-btn" href="#/login">Sign In</a>`}
-                <button class="wii-foot-btn" id="home-guide" type="button">Shopping Guide</button>
+                <a class="wii-foot-btn" href="#/help">Shopping Guide</a>
             </div>
         </div>
         ${state.config.tradingEnabled ? "" : `<div class="panel" style="text-align:center;max-width:560px"><b>Buying and selling are switched off for now.</b><br><span class="muted">Fbay's escrow account on Formbar hasn't been set up yet.</span></div>`}
@@ -680,7 +681,6 @@ async function renderHome() {
         <div class="ending-strip" id="home-ending"></div>
         <div class="ending-strip" id="home-new"></div>
     </div>`;
-    $("#home-guide").onclick = () => $("#btn-help").click();
     const [ending, fresh] = await Promise.all([
         api("GET", "/listings?type=auction&sort=ending&pageSize=4"),
         api("GET", "/listings?sort=newest&pageSize=4"),
@@ -3388,7 +3388,7 @@ async function render() {
     const parts = path.split("/").filter(Boolean);
     $("#drawer").classList.add("hidden");
     sfx.setMusicTrack(trackForHash());
-    const publicRoutes = ["", "shop", "listing", "user", "login", "settings", "colors", "formhire"];
+    const publicRoutes = ["", "shop", "listing", "user", "login", "settings", "colors", "help", "formhire"];
     // Formhire pages are yellow with their own logo; the login and settings pages keep the side you came from.
     if (parts[0] === "formhire") setSite("formhire");
     else if (!["login", "settings"].includes(parts[0])) setSite("fbay");
@@ -3405,9 +3405,11 @@ async function render() {
         else if (parts[0] === "login") await renderLogin(params);
         else if (parts[0] === "settings") await renderSettings();
         else if (parts[0] === "colors") await renderColorShop();
+        else if (parts[0] === "help") renderHelp({ chrome, view, config: state.config }, parts.slice(1), "fbay");
         else if (parts[0] === "admin") await renderAdmin(parts[1], params);
         // Formhire's own Color Shop (the same page, with Formhire's colors on).
     else if (parts[0] === "formhire" && parts[1] === "colors") await renderColorShop();
+    else if (parts[0] === "formhire" && parts[1] === "help") renderHelp({ chrome, view, config: state.config }, parts.slice(2), "formhire");
     else if (parts[0] === "formhire") await renderFormhire(parts.slice(1), params);
         else errorScreen(Object.assign(new Error("There's no page at this address."), { status: 404 }));
     } catch (err) {
@@ -4198,34 +4200,8 @@ document.addEventListener("click", (e) => {
     if (!drawer.classList.contains("hidden") && !e.target.closest("#drawer, #btn-notifications")) drawer.classList.add("hidden");
 });
 
-$("#btn-help").onclick = () =>
-    document.documentElement.dataset.site === "formhire" ? showFormhireGuide() : dialog({
-        title: "How Fbay works",
-        left: true,
-        body: `<ul class="help-list">
-            <li><b>Buy It Now</b>: pay the price and the item is yours. Some sellers take <b>offers</b>.</li>
-            <li><b>Cart</b>: add Buy It Now items to your cart and buy them all at once with one PIN. Each seller is paid in one go.</li>
-            <li><b>Auctions</b>: highest bid when time runs out wins. Bids in the last 30 seconds add 30 more seconds.</li>
-            <li><b>Trades</b>: offer items from your inventory (and digipogs if you like).</li>
-            <li><b>Escrow keeps everyone honest.</b> Listed items (and items offered in trades) are held by Fbay. When a deal finishes, Fbay delivers them to your Formbar inventory. If a listing ends or an offer is declined, the items come back automatically.</li>
-            <li><b>Digipogs are only paid once, when a deal is made.</b> Bids and offers cost nothing until you win or the seller accepts. Winners have ${state.config.paymentHours} hours to pay.</li>
-            <li>Sellers can add up to ${state.config.maxSellerTags} tags from a fixed list to their listings, and buyers can browse by tag. Admins can tag any listing, including with admin-only tags like Staff Pick.</li>
-            <li>Sellers can promote an active listing like an ad: they buy impressions (${state.config.promote?.pogsPerImpression ?? 2} digipogs each) and it shows at the top of browse and search with a small "Promoted" tag.</li>
-            <li>Sellers can add percentage-off discounts to active fixed-price listings. Discounts are based on the regular price and stay until changed or the listing sells.</li>
-            <li>Every purchase includes a <b>${state.config.taxPercent}% Fbay sales tax</b> paid into Formbar pool #${state.config.taxPoolId}. Formbar also takes its own ${state.config.formbarTransferTaxPercent}% on every digipog transfer.</li>
-            <li>Every payment needs your <b>Formbar PIN</b>. It goes straight to Formbar and is never saved.</li>
-            <li>Check <b>My Fbay → Deliveries</b> to see everything Fbay has sent you.</li>
-        </ul>
-        <h3 style="margin:16px 0 6px">Staying safe</h3>
-        <ul class="help-list">
-            <li><b>Watch</b> a listing to get a notice when its price drops, when an auction is about to end, or when it sells.</li>
-            <li><b>Pay on time.</b> Not paying gives you a 1-star rating. Not paying for an auction you won also bans you from Fbay until you pay.</li>
-            <li>Sellers can send you one reminder to pay every few hours. If time runs out, they can cancel the sale.</li>
-            <li>Something wrong with a seller or listing? Use <b>Report</b> on their profile or the listing. Admins read every report.</li>
-            <li>Banned and think it was a mistake? You can <b>appeal</b> once from the sign-in page.</li>
-            <li>Never share your PIN or pay anyone outside Fbay. Fbay will never ask for your PIN anywhere except the keypad.</li>
-        </ul>`,
-    });
+// The tutorial (help.js), on whichever site you're on.
+$("#btn-help").onclick = () => (location.hash = document.documentElement.dataset.site === "formhire" ? "#/formhire/help" : "#/help");
 
 /* Boot */
 
@@ -4394,7 +4370,7 @@ async function boot() {
         startBuddy();
         // Signed in here before but the Formbar sign-in ran out: renew it instead of showing the login page.
         if (!state.user && renewSignIn()) return;
-        if (!state.user && !location.hash.startsWith("#/login") && !location.hash.startsWith("#/shop") && !location.hash.startsWith("#/listing") && !location.hash.startsWith("#/formhire")) {
+        if (!state.user && !location.hash.startsWith("#/login") && !location.hash.startsWith("#/shop") && !location.hash.startsWith("#/listing") && !location.hash.startsWith("#/help") && !location.hash.startsWith("#/formhire")) {
             location.hash = "#/login";
         }
         await loader.files("Loading sounds and music...", [...sfx.soundFiles(), sfx.musicFile(trackForHash())], 85);
