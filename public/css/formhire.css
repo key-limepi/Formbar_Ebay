@@ -531,73 +531,6 @@ a.tab {
     text-align: left;
 }
 
-/* Formhire is in beta: a badge on its logo and a note on every page. */
-.beta-badge {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: #e0453a;
-    color: #fff;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    line-height: 1.5;
-    vertical-align: middle;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-}
-
-.site-logo {
-    position: relative;
-}
-
-.site-logo .beta-badge {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    padding: 0 6px;
-    font-size: 10px;
-}
-
-.site-logo:not(.current) .beta-badge {
-    top: -4px;
-    right: -8px;
-    font-size: 9px;
-}
-
-.wii-menu-title .beta-badge {
-    font-size: 16px;
-    padding: 4px 12px;
-    margin-left: 10px;
-}
-
-.beta-note {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 16px;
-    margin-bottom: 14px;
-    border-radius: 14px;
-    border: 2px dashed #f0a9a3;
-    background: #fff4f3;
-    color: #7a2a24;
-    font-size: 15px;
-}
-
-:root[data-theme="dark"] .beta-note {
-    background: #2a1716;
-    border-color: #7a2a24;
-    color: #f5c9c5;
-}
-
-#app > .beta-note {
-    margin: 10px 28px 0;
-}
-
-:root:not([data-site="formhire"]) #app > .beta-note {
-    display: none;
-}
-
 /* Pool shares: a service can also take shares of a Formbar pool. */
 .fv-card-shares { margin-top: 4px; }
 .fv-shares-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--accent-dark, var(--accent)); background: color-mix(in oklch, var(--accent) 10%, transparent); border-radius: 999px; padding: 2px 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -629,9 +562,7 @@ a.tab {
 .site-transition.to-fbay { background: radial-gradient(circle at 50% 40%, #faf5ff 0%, #eadcfb 55%, #c9a9f0 100%); }
 .site-transition.out { animation: st-out 0.42s ease-in both; }
 .st-card { display: grid; justify-items: center; gap: 14px; animation: st-pop 0.5s 0.1s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
-.st-logo { position: relative; }
 .st-logo img { height: 96px; display: block; }
-.st-logo .beta-badge { position: absolute; top: -8px; right: -34px; }
 .st-mascot { height: 80px; display: grid; place-items: end center; }
 .st-bar { width: 220px; height: 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.75); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.15); overflow: hidden; }
 .st-bar i { display: block; height: 100%; width: 0; border-radius: inherit; animation: st-fill 1.55s 0.1s ease-out forwards; }

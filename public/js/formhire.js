@@ -22,10 +22,6 @@ const TIER_NAMES = ["Basic", "Standard", "Premium"];
 const TIER_HINTS = ["The simple version. e.g. One character, no background.", "A bit more. e.g. Two characters, colored.", "Everything. e.g. Full scene, background, 2 rounds of changes."];
 const IDEAS = ["I will draw your profile picture", "I will add a level to your Formbar game", "I will fix bugs in your Formbar game", "I will draw sprites for your game", "I will make music for your game", "I will draw your OC"];
 
-/** Formhire is new: it says BETA on its logo and on every page. */
-const BETA_BADGE = `<span class="beta-badge" title="Formhire is in beta">Beta</span>`;
-const BETA_NOTE = `<div class="beta-note">${BETA_BADGE}<span><b>Formhire is in beta.</b> It's new, so things might change or break. Found a problem? Tell an Fbay admin.</span></div>`;
-
 /** Menu for the Formhire side of the top bar. */
 export const FORMHIRE_NAV = [
     { href: "#/formhire", label: "Home", match: [""] },
@@ -45,8 +41,6 @@ export function setupFormhire(helpers) {
     app = helpers;
     setupFormhireAdmin(helpers);
     setupRequests(helpers, { photoStrip, reportUserFlow, categorySymbols: CATEGORY_SYMBOLS });
-    // The beta note sits above every Formhire page (hidden on Fbay by formhire.css).
-    app.view.insertAdjacentHTML("beforebegin", BETA_NOTE);
 }
 
 /* Which site is showing */
@@ -87,7 +81,7 @@ function siteTransition(site) {
     el.setAttribute("role", "status");
     el.setAttribute("aria-label", site === "formhire" ? "Opening Formhire" : "Opening Fbay");
     el.innerHTML = `<div class="st-card">
-        <div class="st-logo"><img src="/img/${site}-logo.svg" alt="${site === "formhire" ? "Formhire" : "Fbay"}">${site === "formhire" ? BETA_BADGE : ""}</div>
+        <div class="st-logo"><img src="/img/${site}-logo.svg" alt="${site === "formhire" ? "Formhire" : "Fbay"}"></div>
         <div class="st-mascot"></div>
         <div class="st-bar"><i></i></div>
     </div>`;
@@ -116,7 +110,7 @@ export function drawSiteSwitch() {
     const formhireBack = sessionStorage.getItem(LAST_KEY) || "#/formhire";
     const btn = (key, href, label, src) =>
         `<a class="site-logo ${key}${site === key ? " current" : ""}" href="${site === key ? (key === "fbay" ? "#/" : "#/formhire") : href}" data-sfx="${site === key ? "homeClose" : "select"}"
-            title="${site === key ? `${label} home` : `Switch to ${label}`}"${site === key ? ' aria-current="true"' : ""}><img src="${src}" alt="${label}">${key === "formhire" ? BETA_BADGE : ""}</a>`;
+            title="${site === key ? `${label} home` : `Switch to ${label}`}"${site === key ? ' aria-current="true"' : ""}><img src="${src}" alt="${label}"></a>`;
     const toFbay = fbayBack.startsWith("#/formhire") ? "#/" : fbayBack;
     const toFormhire = formhireBack.startsWith("#/formhire") ? formhireBack : "#/formhire";
     $("#site-switch").innerHTML = btn("fbay", toFbay, "Fbay", "/img/fbay-logo.svg") + btn("formhire", toFormhire, "Formhire", "/img/formhire-logo.svg");
@@ -217,7 +211,7 @@ export async function reportUserFlow(user, place = "") {
 
 const WELCOMED_KEY = "formhire.welcomed";
 
-/** The first time someone opens Formhire: welcome them and warn them it's in beta. */
+/** The first time someone opens Formhire: welcome them. */
 async function welcomeOnce() {
     // The rules come first.
     await rulesAgreed;
@@ -225,9 +219,7 @@ async function welcomeOnce() {
     localStorage.setItem(WELCOMED_KEY, "1");
     const pick = await dialog({
         title: "Welcome to Formhire!",
-        body: `<p>${BETA_BADGE}</p>
-            <p><b>Formhire is in beta testing, so be warned!</b> Things might change, break or get reset while we work on it.</p>
-            <p>Here people work on your Formbar games, draw you stuff and more, for digipogs.</p>`,
+        body: `<p>Here people work on your Formbar games, draw you stuff and more, for digipogs.</p>`,
         actions: [
             { label: "How It Works", value: "guide" },
             { label: "Let's Go!", value: true, primary: true },
@@ -311,7 +303,7 @@ async function renderHome() {
     app.view.innerHTML = `<div class="home">
         <div class="wii-menu">
             <div class="wii-menu-head">
-                <h1 class="wii-menu-title"><img class="wii-menu-logo" src="/img/formhire-logo.svg" alt="formhire"><span>Services</span>${BETA_BADGE}</h1>
+                <h1 class="wii-menu-title"><img class="wii-menu-logo" src="/img/formhire-logo.svg" alt="formhire"><span>Services</span></h1>
                 <span class="wii-menu-hello">${user ? `Welcome back, ${esc(user.displayName)}!` : "Get your games worked on and art drawn for you"}</span>
             </div>
             <div class="wii-tiles">
