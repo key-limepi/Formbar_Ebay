@@ -5,3 +5,5 @@ data/
 *.db-shm
 *.db-wal
 .claude/
+uploads/
+formhire-files/

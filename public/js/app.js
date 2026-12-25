@@ -2,10 +2,13 @@
 import * as sfx from "./sfx.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { preloadFiles } from "./preload.js";
-import { mascotHTML, mountMascots, startBuddy, mascotReact, MascotRig } from "./mascot.js";
+import { preloadColors, mascotHTML, mountMascots, startBuddy, mascotReact, MascotRig } from "./mascot.js";
 import { applyColors, paintShowcase } from "./colors.js";
 import { appealBox, drawAdminAppeals } from "./appeals.js";
-import { setupFormhire, renderFormhire, setSite, drawSiteSwitch, FORMHIRE_NAV, reportUserFlow, showFormhireGuide } from "./formhire.js";
+import { FORMHIRE_ADMIN_TABS, drawFormhireAdminTab, formhireAdminStats } from "./formhire-admin.js";
+import { renderHelp } from "./help.js";
+import { showRules, askRules, rulesAgreed } from "./rules.js";
+import { setupFormhire, renderFormhire, setSite, drawSiteSwitch, FORMHIRE_NAV, reportUserFlow } from "./formhire.js";
 import { esc, dashHeader, groupedTabs, section, safeHref, fmt, pogs, timeLeft, ago, art, freezeGifs, icon, avatar, feedbackBadge, starRating, ratingBreakdown, reviewList, profileHeader, starPicker, bindStarPickers, toast, dialog, confirm, errorDialog, errorCode, pinPad, progress, payloadText } from "./ui.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -131,10 +134,10 @@ const NAV = [
 /** Draw the main menu with the current section highlighted. */
 function renderNav() {
     const [first, second] = (location.hash || "#/").slice(2).split("?")[0].split("/");
-    // Formhire has its own menu; its sections are the part after "formhire/". The login and
-    // settings pages keep the menu of the site you came from.
-    const formhire = first === "formhire" || (["login", "settings"].includes(first) && document.documentElement.dataset.site === "formhire");
-    const section = formhire ? second || "" : first.split(/[/?]/)[0];
+    // Formhire has its own menu; its sections are the part after "formhire/". The login,
+    // settings and admin pages keep the menu of the site you came from.
+    const formhire = first === "formhire" || (["login", "settings", "admin"].includes(first) && document.documentElement.dataset.site === "formhire");
+    const section = first === "formhire" ? second || "" : first;
     const menu = formhire ? FORMHIRE_NAV : NAV;
     const links = menu.filter((n) => (!n.signedIn || state.user) && (!n.admin || state.user?.admin)).map((n) => {
         const badge = n.href === "#/my" && state.toPay ? ` <span class="nav-badge" title="${state.toPay} waiting for you to pay">${state.toPay}</span>` : "";
@@ -558,12 +561,19 @@ function privateTag() {
  * @param {Object} l - Listing.
  * @returns {string}
  */
+/** Auctions with less than this left get an "Ends soon" chip. */
+const ENDS_SOON_MS = 60 * 60 * 1000;
+/** Plain words for listing statuses on chips. */
+const STATUS_LABELS = { awaiting_payment: "Waiting for payment", sold: "Sold", traded: "Traded", canceled: "Ended", ended: "No bids", unpaid: "Not paid", refunded: "Refunded", removed: "Removed" };
+
 function listingCard(l) {
     let line2 = `<span class="type-chip ${l.type}">${TYPE_LABELS[l.type]}</span>`;
     if (l.promoted) line2 = `${promotedTag()} ${line2}`;
     if (l.private) line2 = `${privateTag()} ${line2}`;
     if (l.tags?.length) line2 += ` ${l.tags.map((k) => tagChip(k)).join(" ")}`;
-    if (l.status !== "active") line2 += ` <span class="type-chip status">${esc(l.status.replace("_", " "))}</span>`;
+    if (l.status !== "active") line2 += ` <span class="type-chip status status-${esc(l.status)}">${esc(STATUS_LABELS[l.status] || l.status.replace("_", " "))}</span>`;
+    if (l.status === "active" && l.priceDropped) line2 += ` <span class="type-chip price-drop">Price dropped</span>`;
+    if (l.status === "active" && l.type === "auction" && new Date(l.endsAt).getTime() - Date.now() < ENDS_SOON_MS) line2 += ` <span class="type-chip ends-soon">Ends soon</span>`;
     if (l.status === "awaiting_payment" && state.user && l.winner?.id === state.user.id) line2 += ` <b style="color:var(--bad)">Pay by <span class="countdown" data-ends="${esc(l.payBy)}">${timeLeft(l.payBy)}</span></b>`;
     else if (l.type === "auction") line2 += ` <span class="countdown" data-ends="${esc(l.endsAt)}">${timeLeft(l.endsAt)}</span> left · ${l.bidCount} bid${l.bidCount === 1 ? "" : "s"}`;
     else if (l.type === "sale" && l.acceptOffers) line2 += ` <span class="muted">or Best Offer</span>`;
@@ -575,8 +585,10 @@ function listingCard(l) {
     else price = `<b>Open to trades</b>`;
     if (l.status !== "active" && l.finalPrice != null && l.winner) price = `Sold for <b>${fmt(l.finalPrice)}</b>`;
 
+    const done = l.status === "sold" || l.status === "traded" ? `<span class="sold-ribbon">${l.status === "traded" ? "Traded" : "Sold"}</span>` : "";
+    const artHTML = art(cover(l), { qty: l.quantity });
     return `<a class="card hoverable listing-card${l.promoted ? " promoted" : ""}" href="#/listing/${l.id}">
-        ${art(cover(l), { qty: l.quantity })}
+        ${done ? artHTML.replace(/<\/div>\s*$/, `${done}</div>`) : artHTML}
         <div class="info">
             <div class="title">${listingTitle(l)}</div>
             <div class="meta">
@@ -662,7 +674,7 @@ async function renderHome() {
                 ${user
                     ? `<div class="points"><div class="amount">${fmt(state.digipogs)}</div><div class="label">Digipogs</div></div>`
                     : `<a class="wii-foot-btn" href="#/login">Sign In</a>`}
-                <button class="wii-foot-btn" id="home-guide" type="button">Shopping Guide</button>
+                <a class="wii-foot-btn" href="#/help">Shopping Guide</a>
             </div>
         </div>
         ${state.config.tradingEnabled ? "" : `<div class="panel" style="text-align:center;max-width:560px"><b>Buying and selling are switched off for now.</b><br><span class="muted">Fbay's escrow account on Formbar hasn't been set up yet.</span></div>`}
@@ -670,7 +682,6 @@ async function renderHome() {
         <div class="ending-strip" id="home-ending"></div>
         <div class="ending-strip" id="home-new"></div>
     </div>`;
-    $("#home-guide").onclick = () => $("#btn-help").click();
     const [ending, fresh] = await Promise.all([
         api("GET", "/listings?type=auction&sort=ending&pageSize=4"),
         api("GET", "/listings?sort=newest&pageSize=4"),
@@ -686,13 +697,15 @@ async function renderShop(params) {
     const tag = state.config.tags?.[params.get("tag")] ? params.get("tag") : "";
     const sort = params.get("sort") || (type === "auction" ? "ending" : "popular");
     const page = Number(params.get("page") || 1);
+    const minPrice = Number.parseInt(params.get("minPrice"), 10) > 0 ? String(Number.parseInt(params.get("minPrice"), 10)) : "";
+    const maxPrice = Number.parseInt(params.get("maxPrice"), 10) > 0 ? String(Number.parseInt(params.get("maxPrice"), 10)) : "";
     const titles = { "": "Popular Listings", sale: "Buy It Now", auction: "Auctions", trade: "Trades" };
     const title = search ? `Search: ${search}` : tag ? `Tagged: ${state.config.tags[tag].label}` : titles[type] || "Shop";
 
-    const q = new URLSearchParams({ type, search, category, tag, sort, page, pageSize: 10 });
+    const q = new URLSearchParams({ type, search, category, tag, sort, page, pageSize: 10, minPrice, maxPrice });
     const data = await api("GET", `/listings?${q}`);
     const go = (changes) => {
-        const next = new URLSearchParams({ type, search, category, tag, sort, page: 1, ...changes });
+        const next = new URLSearchParams({ type, search, category, tag, sort, minPrice, maxPrice, page: 1, ...changes });
         for (const [k, v] of [...next]) if (!v) next.delete(k);
         location.hash = `#/shop?${next}`;
     };
@@ -725,6 +738,13 @@ async function renderShop(params) {
             <select class="field" id="sort">${Object.entries({ popular: "Most popular", newest: "Newest", ending: "Ending soonest", price_low: "Price: low to high", price_high: "Price: high to low" })
                 .map(([k, v]) => `<option value="${k}"${k === sort ? " selected" : ""}>${v}</option>`)
                 .join("")}</select>
+            <form class="price-range" id="price-range" aria-label="Price range">
+                <input class="field" id="min-price" type="number" min="1" step="1" inputmode="numeric" placeholder="Min" value="${esc(minPrice)}" aria-label="Lowest price in digipogs">
+                <span aria-hidden="true">to</span>
+                <input class="field" id="max-price" type="number" min="1" step="1" inputmode="numeric" placeholder="Max" value="${esc(maxPrice)}" aria-label="Highest price in digipogs">
+                <button class="btn" type="submit" data-sfx="select">Go</button>
+                ${minPrice || maxPrice ? `<button class="btn" type="button" id="clear-price">Clear</button>` : ""}
+            </form>
         </div>
         <div class="list-shell">
             <div class="listing-list">${
@@ -732,7 +752,9 @@ async function renderShop(params) {
                     ? data.listings.map(listingCard).join("")
                     : search
                       ? `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>No listings match “${esc(search)}”.<br><button class="btn" style="margin-top:14px" id="clear-search">Clear search</button></div>`
-                      : `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>Nothing here yet.<br><a class="btn" style="margin-top:14px" href="#/sell">Sell something</a></div>`
+                      : minPrice || maxPrice
+                        ? `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>Nothing in that price range.<br><button class="btn" style="margin-top:14px" id="clear-price-empty">Show all prices</button></div>`
+                        : `<div class="empty">${mascotHTML({ size: 76, move: "wave" })}<br>Nothing here yet.<br><a class="btn" style="margin-top:14px" href="#/sell">Sell something</a></div>`
             }</div>
         </div>
         ${pager}`;
@@ -743,9 +765,18 @@ async function renderShop(params) {
         go({ search: $("#search").value.trim() });
     };
     $("#clear-search") && ($("#clear-search").onclick = () => go({ search: "" }));
+    $("#clear-price-empty") && ($("#clear-price-empty").onclick = () => go({ minPrice: "", maxPrice: "" }));
     $("#category").onchange = (e) => go({ category: e.target.value });
     $("#tag").onchange = (e) => go({ tag: e.target.value });
     $("#sort").onchange = (e) => go({ sort: e.target.value });
+    $("#price-range").onsubmit = (e) => {
+        e.preventDefault();
+        let lo = Number.parseInt($("#min-price").value, 10) || "";
+        let hi = Number.parseInt($("#max-price").value, 10) || "";
+        if (lo && hi && lo > hi) [lo, hi] = [hi, lo];
+        go({ minPrice: String(lo), maxPrice: String(hi) });
+    };
+    $("#clear-price") && ($("#clear-price").onclick = () => go({ minPrice: "", maxPrice: "" }));
     const toPage = (p) => go({ page: p });
     $("#page-prev") && ($("#page-prev").onclick = () => toPage(data.page - 1));
     $("#page-next") && ($("#page-next").onclick = () => toPage(data.page + 1));
@@ -780,7 +811,7 @@ async function renderListing(id) {
         } else if (l.isSeller) {
             pricePanel = `<div class="panel"><h3>Waiting for payment</h3>
                 <p style="font-size:18px"><b>${esc(l.winner.displayName)}</b> owes <b>${pogs(l.finalPrice)}</b>. They have until ${due.toLocaleString()}.</p>
-                ${l.canCancelUnpaid ? `<p class="muted">Time is up. You can cancel the sale and get your item back.</p><button class="btn danger" id="unpaid-btn">Cancel Unpaid Sale</button>` : ""}</div>`;
+                ${l.canCancelUnpaid ? `<p class="muted">Time is up. You can cancel the sale and get your item back.</p><button class="btn danger" id="unpaid-btn">Cancel Unpaid Sale</button>` : `<button class="btn" id="remind-btn"${l.canRemind ? "" : " disabled"}>Remind Buyer</button>${l.canRemind ? "" : ` <span class="muted">You sent a reminder recently.</span>`}`}</div>`;
         } else {
             pricePanel = `<div class="panel"><h3>Sold, pending payment</h3><p style="font-size:18px">Won by <b>${esc(l.winner.displayName)}</b> for <b>${pogs(l.finalPrice)}</b>.</p></div>`;
         }
@@ -808,7 +839,8 @@ async function renderListing(id) {
             : l.canRequestRefund
               ? `<button class="btn" id="refund-request-btn">Refund Request</button>`
               : "";
-        pricePanel = `<div class="panel"><h3>This listing has ended</h3><p style="font-size:18px">${outcome}</p>${refundPart}</div>`;
+        const relist = l.isSeller && ["canceled", "ended", "unpaid"].includes(l.status) ? `<p class="muted">Got the item back? List it again with the same details.</p><button class="btn primary" id="relist-btn">Relist</button>` : "";
+        pricePanel = `<div class="panel"><h3>This listing has ended</h3><p style="font-size:18px">${outcome}</p>${refundPart}${relist}</div>`;
     } else if (l.type === "sale") {
         const priceLine = l.discountPercent ? `<s>${fmt(l.originalPrice)}</s> ${fmt(l.price)} Digipogs` : `${fmt(l.price)} Digipogs`;
         actions = canAct
@@ -850,6 +882,9 @@ async function renderListing(id) {
         l.isSeller && active
             ? `<div class="panel"><h3>Your listing</h3><p class="muted">Your item is held safely by Fbay. Ending the listing sends it back to your inventory${l.type === "auction" ? " (only before the first bid)" : ""}.</p>
                ${l.type === "sale" ? `<p>${l.discountPercent ? `Current discount: <b>${l.discountPercent}% off</b> (${fmt(l.price)} instead of ${fmt(l.originalPrice)}).` : "Add a percentage discount to help your listing sell."}</p>
+               ${l.autoReduce?.on ? `<p>Auto Price Drop takes another <b>${l.autoReduce.by}% off</b> every ${l.autoReduce.days === 1 ? "day" : `${l.autoReduce.days} days`}, up to <b>${l.autoReduce.max}% off</b>. ${l.pendingOffers ? "Waiting for you to answer your offers." : `Next drop in <span class="countdown" data-ends="${esc(l.autoReduce.nextAt)}">${timeLeft(l.autoReduce.nextAt)}</span>.`} <span class="muted">Only you can see this.</span></p>` : ""}
+               <button class="btn" id="price-btn">Change Price</button>
+               <button class="btn" id="reduce-btn">Auto Price Drop${l.autoReduce?.on ? ": On" : ""}</button>
                <button class="btn" id="discount-btn">${l.discountPercent ? "Change Discount" : "Add Discount"}</button>` : ""}
                ${l.allowedViewers ? `<p>${privateTag()} Only you and ${l.allowedViewers.map((v) => `<b>${esc(v.displayName)}</b> <span class="muted">(ID ${v.id})</span>`).join(", ")} can see this listing.</p>` : ""}
                ${l.private ? "" : `<p>${l.promotion?.running ? `${promotedTag()} <b>${fmt(l.promotion.impressions - l.promotion.impressionsLeft)} of ${fmt(l.promotion.impressions)}</b> impressions shown. It shows at the top of browse and search for everyone else until they run out.` : "Promote your listing to show it at the top of browse and search, with a Promoted tag, like an ad."}</p>`}
@@ -1012,6 +1047,26 @@ async function renderListing(id) {
             if (!(await confirm("Cancel this sale?", `<p>${esc(l.winner.displayName)} didn't pay. ${esc(l.title)} will go back to your inventory and they get an unpaid mark.</p>`, "Cancel Sale", "Keep Waiting"))) return;
             await run(() => api("POST", `/listings/${l.id}/cancel-unpaid`), "Sale canceled. Your item is on its way back.");
         });
+    $("#remind-btn") &&
+        ($("#remind-btn").onclick = () => run(() => api("POST", `/listings/${l.id}/remind`), `${l.winner.displayName} got a reminder to pay.`));
+    $("#relist-btn") && ($("#relist-btn").onclick = () => relistFlow(l));
+    $("#price-btn") &&
+        ($("#price-btn").onclick = async () => {
+            let value = String(l.originalPrice);
+            const ok = await dialog({
+                title: "Change the price",
+                left: true,
+                body: `<label>New price (digipogs)<input class="field" id="new-price" type="number" min="1" step="1" value="${l.originalPrice}" required></label>
+                    <p class="muted">${l.discountPercent ? `Your ${l.discountPercent}% discount still comes off this price. ` : ""}People watching this listing get a notice if the price goes down.</p>`,
+                actions: [{ label: "Cancel", value: false }, { label: "Save Price", value: true, primary: true }],
+                onMount: (root) => root.querySelector("#new-price")?.addEventListener("input", (event) => (value = event.target.value)),
+            });
+            if (!ok) return;
+            const price = Number(value);
+            if (!Number.isInteger(price) || price < 1) return errorDialog("Enter a whole price of at least 1 digipog.");
+            await run(() => api("POST", `/listings/${l.id}/price`, { price }), "Price updated.");
+        });
+    $("#reduce-btn") && ($("#reduce-btn").onclick = () => autoReduceFlow(l, run));
     $("#bid-btn") && ($("#bid-btn").onclick = () => bidFlow(l, Number($("#bid-amount").value), $("#bid-max").checked));
     // Ticking "max bid" while winning means raising your max, which starts above your current max.
     $("#bid-max") &&
@@ -1119,6 +1174,46 @@ async function renderListing(id) {
         } catch (err) {
             errorDialog(err);
         }
+    }
+}
+
+/**
+ * Start a new listing with an ended listing's details filled in. The item has to be back in the
+ * seller's Formbar inventory first.
+ * @param {Object} l - The ended listing.
+ */
+async function relistFlow(l) {
+    try {
+        const { items } = await api("GET", "/inventory");
+        const item = items.find((i) => i.id === l.item.id);
+        if (!item) return errorDialog(`${l.item.name} isn't back in your Formbar inventory yet. Check My Fbay → Deliveries, then try again.`);
+        state.sell = {
+            step: 3,
+            inventory: items,
+            item,
+            type: l.type,
+            tags: l.tags.filter((k) => !state.config.tags[k]?.adminOnly),
+            photos: l.photos || [],
+            prefill: {
+                title: l.title,
+                quantity: Math.min(l.quantity, item.quantity),
+                category: l.category,
+                description: l.description,
+                price: l.originalPrice ?? "",
+                acceptOffers: l.acceptOffers,
+                autoReduce: Boolean(l.autoReduce),
+                reduceBy: l.autoReduce?.by,
+                reduceDays: l.autoReduce?.days,
+                reduceMax: l.autoReduce?.max,
+                startPrice: l.startPrice ?? "",
+                minIncrement: l.minIncrement ?? "",
+                buyNowPrice: l.type === "auction" ? l.price ?? "" : "",
+                tradeWants: l.tradeWants,
+            },
+        };
+        location.hash = "#/sell";
+    } catch (err) {
+        errorDialog(err);
     }
 }
 
@@ -1569,6 +1664,64 @@ function priceCheckHTML(check, itemName, categoryName, offerUse) {
     return `${icon("tag", { size: 22 })}<div><b class="price-check-title">Price check</b><p>${text}</p></div>${pick ? use(pick) : ""}`;
 }
 
+/** The boxes for Auto Price Drop, on the sell form and in the listing's own dialog. */
+function autoReduceFields({ by = 5, days = 3, max = 30 } = {}) {
+    return `<label>Take off each time (%)<input class="field" name="reduceBy" type="number" min="1" max="99" step="1" value="${esc(by)}"></label>
+        <label>Every<select class="field" name="reduceDays">${state.config.autoReduceDays.map((d) => `<option value="${d}"${d === days ? " selected" : ""}>${d === 1 ? "day" : `${d} days`}</option>`).join("")}</select></label>
+        <label>Biggest discount (%)<input class="field" name="reduceMax" type="number" min="1" max="99" step="1" value="${esc(max)}"></label>`;
+}
+
+/**
+ * What those boxes will do, or what's wrong with them.
+ * @param {number} price - The regular price, before any discount.
+ * @param {number} discount - Percent off now.
+ * @param {Object} v - The boxes' values.
+ * @returns {{ok: boolean, text: string, reduce?: {by: number, days: number, max: number}}}
+ */
+function autoReducePlan(price, discount, v) {
+    const [by, days, max] = [v.reduceBy, v.reduceDays, v.reduceMax].map(Number);
+    if (!Number.isInteger(price) || price < 1) return { ok: false, text: "Set a price first." };
+    if (![by, max].every((n) => Number.isInteger(n) && n >= 1 && n <= 99)) return { ok: false, text: "Both percents have to be whole numbers from 1 to 99." };
+    if (max <= discount) return { ok: false, text: `It's already ${discount}% off, so the biggest discount has to be more than that.` };
+    if (max < by) return { ok: false, text: "The biggest discount can't be less than the percent you take off each time." };
+    const at = (percent) => Math.floor((price * (100 - percent)) / 100);
+    if (at(max) < 1) return { ok: false, text: "That discount would make the price less than 1 digipog." };
+    const drops = Math.ceil((max - discount) / by);
+    const first = Math.min(max, discount + by);
+    const when = (n) => `${fmt(n)} day${n === 1 ? "" : "s"}`;
+    const last = drops > 1 ? ` The lowest it gets is ${fmt(at(max))} (${max}% off), after ${when(drops * days)}.` : " That's the only drop.";
+    return { ok: true, reduce: { by, days, max }, text: `In ${when(days)} it's ${first}% off: ${fmt(at(first))} instead of ${fmt(price)}.${last}` };
+}
+
+/** Set up, change or turn off a listing's Auto Price Drop. */
+async function autoReduceFlow(l, run) {
+    const on = l.autoReduce?.on;
+    const values = {};
+    const plan = () => autoReducePlan(l.originalPrice, l.discountPercent, values);
+    const choice = await dialog({
+        title: "Auto Price Drop",
+        left: true,
+        body: `<p>${l.discountPercent ? `It's <b>${l.discountPercent}% off</b> now (${fmt(l.price)} instead of ${fmt(l.originalPrice)}).` : `The price is <b>${pogs(l.price)}</b> now.`} If it doesn't sell, Fbay makes the discount bigger for you a bit at a time. Your regular price stays the same.</p>
+            <div class="admin-form">${autoReduceFields(l.autoReduce || { max: Math.min(99, l.discountPercent + 30) })}</div>
+            <p id="reduce-plan" aria-live="polite"></p>
+            <p class="muted">People watching get a notice each time. Buyers can't see that more drops are coming. It waits while you have offers to answer.</p>`,
+        actions: [{ label: "Cancel", value: null }, ...(on ? [{ label: "Turn Off", value: "off", danger: true }] : []), { label: on ? "Save" : "Turn On", value: "on", primary: true }],
+        onMount: (root) => {
+            const read = () => {
+                root.querySelectorAll("[name]").forEach((el) => (values[el.name] = el.value));
+                root.querySelector("#reduce-plan").textContent = plan().text;
+            };
+            root.addEventListener("input", read);
+            read();
+        },
+    });
+    if (choice === "off") return run(() => api("POST", `/listings/${l.id}/auto-reduce`, { off: true }), "Auto Price Drop is off. The discount stays as it is.");
+    if (choice !== "on") return;
+    const { ok, text, reduce } = plan();
+    if (!ok) return errorDialog(text);
+    await run(() => api("POST", `/listings/${l.id}/auto-reduce`, reduce), "Auto Price Drop is on.");
+}
+
 async function renderSell() {
     if (!requireLogin()) return;
     if (!state.config.tradingEnabled) {
@@ -1630,7 +1783,9 @@ async function renderSell() {
         chrome({ title: `Sell · Step 3 of 3: ${TYPE_LABELS[s.type]} details`, back, right: `<button class="btn primary" id="sell-next" data-sfx="select">List Item</button>` });
         const typeFields = {
             sale: `<label>Price (digipogs)<input class="field" name="price" type="number" min="1" value="100"></label>
-                <label class="check"><input type="checkbox" name="acceptOffers" checked> Accept offers (Best Offer)</label>`,
+                <label class="check"><input type="checkbox" name="acceptOffers" checked> Accept offers (Best Offer)</label>
+                <label class="check full"><input type="checkbox" name="autoReduce"> Add a bigger discount every few days until it sells (Auto Price Drop)</label>
+                <div class="full reduce-box" id="reduce-box" hidden><div class="form-grid">${autoReduceFields()}</div><p class="muted" id="reduce-plan" aria-live="polite"></p></div>`,
             auction: `<label>Starting bid<input class="field" name="startPrice" type="number" min="1" value="50"></label>
                 <label>Bid increment<input class="field" name="minIncrement" type="number" min="1" value="5"></label>
                 <label>Auction length<select class="field" name="durationMinutes">${[
@@ -1655,6 +1810,25 @@ async function renderSell() {
             <label class="full" id="private-ids"${s.private ? "" : " hidden"}>Who can see it (user IDs, separated by commas, up to ${state.config.maxAllowedViewers})<input class="field" name="allowedIds" placeholder="e.g. 12, 34" value="${esc(s.allowedIds || "")}"></label>
             <div class="full"><div class="photos-label">Pictures <span class="muted">(up to 4 photos from the ${esc(state.config.stockPhotos || "stock")} photo library or symbols and colors, optional; the first one is the cover)</span></div><div class="photo-strip" id="photo-strip"></div></div>
         </form>`;
+        if (s.prefill) {
+            const form = $("#sell-form");
+            for (const [name, v] of Object.entries(s.prefill)) {
+                const field = form.elements[name];
+                if (!field || v == null) continue;
+                if (field.type === "checkbox") field.checked = Boolean(v);
+                else field.value = String(v);
+            }
+            s.prefill = null;
+        }
+        const reducePlan = () => autoReducePlan(Number($("#sell-form").elements.price.value), 0, Object.fromEntries(new FormData($("#sell-form"))));
+        if (s.type === "sale") {
+            const drawReduce = () => {
+                $("#reduce-box").hidden = !$("#sell-form [name=autoReduce]").checked;
+                $("#reduce-plan").textContent = reducePlan().text;
+            };
+            $("#sell-form").addEventListener("input", drawReduce);
+            drawReduce();
+        }
         if (s.type !== "trade") {
             const drawPriceCheck = async () => {
                 const category = $("#sell-form [name=category]").value;
@@ -1663,7 +1837,11 @@ async function renderSell() {
                 if (!box || !check) return;
                 box.innerHTML = priceCheckHTML(check, it.name, CATEGORY_LABELS[category], s.type === "sale");
                 const use = box.querySelector("[data-use-price]");
-                if (use) use.onclick = () => ($("#sell-form [name=price]").value = use.dataset.usePrice);
+                if (use) use.onclick = () => {
+                    const price = $("#sell-form [name=price]");
+                    price.value = use.dataset.usePrice;
+                    price.dispatchEvent(new Event("input", { bubbles: true }));
+                };
             };
             $("#sell-form [name=category]").addEventListener("change", drawPriceCheck);
             drawPriceCheck();
@@ -1723,7 +1901,10 @@ async function renderSell() {
             const isPrivate = Boolean(f.private);
             const allowedIds = isPrivate ? (f.allowedIds || "").split(/[\s,]+/).filter(Boolean) : [];
             if (isPrivate && !allowedIds.length) return errorDialog("Add at least one user ID who can see this private listing.");
-            const input = { ...f, tags, type: s.type, itemId: it.id, acceptOffers: Boolean(f.acceptOffers), private: isPrivate, allowedIds };
+            const reduce = f.autoReduce ? reducePlan() : null;
+            if (reduce && !reduce.ok) return errorDialog(reduce.text);
+            for (const name of ["reduceBy", "reduceDays", "reduceMax"]) delete f[name];
+            const input = { ...f, autoReduce: reduce?.reduce, tags, type: s.type, itemId: it.id, acceptOffers: Boolean(f.acceptOffers), private: isPrivate, allowedIds };
             const title = f.title || (Number(f.quantity) > 1 ? `${it.name} x${f.quantity}` : it.name);
             const terms =
                 s.type === "sale"
@@ -1734,6 +1915,7 @@ async function renderSell() {
             const result = await secureAction({
                 confirmTitle: "List this item?",
                 confirmBody: `${art(s.photos.length ? { ...it, image: s.photos[0].thumb, gif: s.photos[0].gif } : it, { qty: Number(f.quantity) })}<p>List <b>${esc(title)}</b> ${terms}?</p>
+                    ${reduce ? `<p>Another <b>${reduce.reduce.by}% off</b> every ${reduce.reduce.days === 1 ? "day" : `${reduce.reduce.days} days`} until it sells, up to <b>${reduce.reduce.max}% off</b>.</p>` : ""}
                     ${isPrivate ? `<p>${privateTag()} Only you and user${allowedIds.length === 1 ? "" : "s"} <b>${esc(allowedIds.join(", "))}</b> will be able to see it.</p>` : ""}
                     <p class="muted">The item moves from your Formbar inventory to Fbay, which holds it until it sells. End the listing any time${s.type === "auction" ? " before the first bid" : ""} to get it back.</p>`,
                 pinText: "Send your item to Fbay.",
@@ -2027,6 +2209,12 @@ async function renderSettings() {
             </div>
             <p class="muted" style="margin-bottom:0">The speaker button at the top mutes everything at once.</p>
         </div>
+        <div class="panel"><h3>Rules</h3>
+            <div class="setting-row">
+                <div><b>Fbay and Formhire rules</b><div class="muted">What each rule means, and what happens if you break it.</div></div>
+                <button class="btn" id="review-rules">Review Rules</button>
+            </div>
+        </div>
         ${
             state.user
                 ? `<div class="panel"><h3>Account</h3>
@@ -2130,6 +2318,7 @@ async function renderSettings() {
                 view.querySelectorAll("[data-theme-choice]").forEach((x) => x.classList.toggle("active", x === b));
             })
     );
+    $("#review-rules").onclick = () => showRules(state.config);
     $("#set-music").onchange = (e) => updateSettings({ music: e.target.checked });
     $("#set-sfx").onchange = (e) => {
         updateSettings({ sfx: e.target.checked });
@@ -2224,13 +2413,38 @@ async function loadAdminActivity() {
 /** The color picked on the Color Shop page, kept while it redraws. */
 const colorPick = { kind: "mascot", id: null };
 
-async function renderColorShop() {
+/** Which sites' colors are ready to show in this visit. */
+const colorsReady = new Set();
+
+/**
+ * The Color Shop's loading screen: every color is made before the page shows, so nothing pops in
+ * late or stutters. Once per site in a visit.
+ * @returns {Promise<boolean>} false if they went to another page while it loaded.
+ */
+async function loadColorShop(site, turns) {
+    const here = location.hash;
+    if (!colorsReady.has(site)) {
+        view.innerHTML = `<div class="color-loading" role="status"><div class="color-loading-market">${mascotHTML({ size: 90, move: "walk" })}</div>
+            <b>Loading the Color Shop</b>
+            <div class="color-loading-bar"><i></i></div></div>`;
+        mountMascots(view);
+        const bar = view.querySelector(".color-loading-bar i");
+        await preloadColors(site, turns, (done, total) => (bar.style.width = `${(done / total) * 100}%`));
+        colorsReady.add(site);
+    }
+    return location.hash === here;
+}
+
+/**
+ * @param {Object} [known] - What the server said last time, to redraw for a pick without asking again.
+ */
+async function renderColorShop(known) {
     chrome({ title: "Color Shop", back: () => (history.length > 1 ? history.back() : (location.hash = "#/")) });
     const formhire = document.documentElement.dataset.site === "formhire";
     const site = formhire ? "formhire" : "fbay";
     const q = formhire ? "?site=formhire" : "";
     const mascotName = formhire ? "Gigi" : "Market";
-    const [shop, earned] = await Promise.all([api("GET", `/colors${q}`), state.user ? api("GET", "/achievements").catch(() => null) : null]);
+    const { shop, earned } = known || (await Promise.all([api("GET", `/colors${q}`), state.user ? api("GET", "/achievements").catch(() => null) : null]).then(([shop, earned]) => ({ shop, earned })));
     const list = (kind) => shop[kind];
     if (!colorPick.id) Object.assign(colorPick, { kind: "mascot", id: shop.wearing.mascot });
     const kind = colorPick.kind;
@@ -2242,6 +2456,7 @@ async function renderColorShop() {
     const hue = colorPick.hue[kind];
     const isWheel = picked.id === "custom";
     const turnOf = (c) => (c.id === "custom" ? shop.wearing.mascotHue - 270 : c.turn);
+    if (!known && !(await loadColorShop(site, list("mascot").map(turnOf)))) return;
     const wearing = (k, c) => shop.wearing[k] === c.id && (c.id !== "custom" || (k === "mascot" ? shop.wearing.mascotHue : shop.wearing.customAccent) === (colorPick.hue[k] ?? -1));
     const wearingCard = (k, id) => shop.wearing[k] === id;
     const priceTag = (k, c) =>
@@ -2351,7 +2566,8 @@ async function renderColorShop() {
         : "";
 
     const stageColor = kind === "accent" ? (isWheel ? `oklch(0.62 0.19 ${hue})` : picked.swatch.startsWith("#") ? picked.swatch : "") : "";
-    view.innerHTML = `<div class="color-shop">
+    const page = document.createElement("div");
+    page.innerHTML = `<div class="color-shop" data-kind="${kind}">
         <div class="color-tabs" role="tablist">
             <button type="button" role="tab" class="color-tab${kind === "mascot" ? " on" : ""}" data-tab="mascot" aria-selected="${kind === "mascot"}">${esc(mascotName)}'s Colors</button>
             <button type="button" role="tab" class="color-tab${kind === "accent" ? " on" : ""}" data-tab="accent" aria-selected="${kind === "accent"}">Accent Colors</button>
@@ -2372,6 +2588,17 @@ async function renderColorShop() {
         <div class="color-tiers">${sections}</div>
         ${achievementsHTML}
     </div>`;
+    // Picking a color only changes the top of the page and which card is lit: the cards and their
+    // mascots stay as they are.
+    const old = view.querySelector(`.color-shop[data-kind="${kind}"]`);
+    if (known && old) {
+        old.querySelector(".color-stage").replaceWith(page.querySelector(".color-stage"));
+        old.querySelectorAll(".color-card").forEach((card) => {
+            const on = card.dataset.id === picked.id;
+            card.classList.toggle("picked", on);
+            card.setAttribute("aria-pressed", String(on));
+        });
+    } else view.replaceChildren(...page.children);
 
     // The mascot on the stage, in the picked color (or the worn one while looking at accents).
     const wornMascot = list("mascot").find((c) => c.id === shop.wearing.mascot);
@@ -2382,14 +2609,14 @@ async function renderColorShop() {
         star.move("hop", { quiet: true });
         star.talk();
     });
-    view.querySelectorAll(".color-card-market").forEach((slot) => {
+    view.querySelectorAll(".color-card-market:empty").forEach((slot) => {
         const turn = /^-?\d+$/.test(slot.dataset.turn) ? Number(slot.dataset.turn) : slot.dataset.turn;
         slot.appendChild(new MascotRig({ size: 58, move: "idle", turn }).el);
     });
-    const rerender = (focus) =>
-        renderColorShop().then(() => {
-            if (focus) view.querySelector(focus)?.focus({ preventScroll: true });
-        });
+    const refocus = (focus) => focus && view.querySelector(focus)?.focus({ preventScroll: true });
+    /** Draw again for a new pick, or (reload) once something changed on the server. */
+    const rerender = (focus) => renderColorShop({ shop, earned }).then(() => refocus(focus));
+    const reload = () => renderColorShop();
     view.querySelectorAll(".color-tab").forEach((tab) => {
         tab.onclick = () => {
             const k = tab.dataset.tab;
@@ -2460,7 +2687,7 @@ async function renderColorShop() {
         b.onclick = async () => {
             try {
                 await api("DELETE", `/colors/${kind}/saved/${b.dataset.forget}${q}`);
-                rerender();
+                reload();
             } catch (err) {
                 errorDialog(err);
             }
@@ -2471,7 +2698,7 @@ async function renderColorShop() {
             try {
                 await api("POST", `/colors/${kind}/saved${q}`, { hue: colorPick.hue[kind] });
                 sfx.play("success");
-                rerender();
+                reload();
             } catch (err) {
                 errorDialog(err);
             }
@@ -2509,6 +2736,9 @@ async function renderColorShop() {
         });
 }
 
+/** A number on the admin overview that opens its list. */
+const adminStatLink = (label, value, href, note = "Right now") => `<a class="panel admin-stat" href="${href}"><span>${label}</span><b>${adminNumber(value)}</b><small>${note}</small></a>`;
+
 async function renderAdminDashboard() {
     if (!requireLogin()) return;
     chrome({ title: "Admin Panel", back: null, right: ANNOUNCE_BUTTON });
@@ -2521,19 +2751,31 @@ async function renderAdminDashboard() {
     state.adminMetrics ||= ["newListings", "sales", "volume"];
     state.adminBarStyle ||= "rounded";
     state.adminPage ||= 1;
-    const [summary, overview] = await Promise.all([api("GET", `/admin/summary?range=${state.adminRange}`), api("GET", "/admin/overview")]);
+    const [summary, overview, reports, appeals, formhireStats] = await Promise.all([
+        api("GET", `/admin/summary?range=${state.adminRange}`),
+        api("GET", "/admin/overview"),
+        api("GET", "/admin/reports"),
+        api("GET", "/admin/appeals"),
+        formhireAdminStats(),
+    ]);
     const totals = overview.stats;
     const stat = (label, n) => `<article class="panel admin-stat"><span>${label}</span><b>${adminNumber(n)}</b><small>All time</small></article>`;
     const enabledMetrics = state.adminMetrics.filter((metric) => Object.hasOwn(ADMIN_METRICS, metric));
     const estimates = summary.estimates;
 
-    view.innerHTML = adminShell(ADMIN_TABS, "overview", `<div class="admin-page">
-        <div class="admin-intro"><div><div class="muted">Fbay operations</div><h2>Marketplace overview</h2><p class="muted">Live metrics from saved listings, payments, bids, offers, and audit events.</p></div><span class="type-chip status">Admin · #${state.user.id}</span></div>
+    view.innerHTML = adminShell("overview", `<div class="admin-page">
+        <div class="admin-intro"><div><div class="muted">Fbay and Formhire operations</div><h2>Overview</h2><p class="muted">Live numbers for both sites. Tap reports, appeals or a Formhire number to open its list.</p></div><span class="type-chip status">Admin · #${state.user.id}</span></div>
         <div class="admin-controls panel">
             <label>Time range<select class="field" id="admin-range"><option value="7" ${summary.range === 7 ? "selected" : ""}>Last 7 days</option><option value="30" ${summary.range === 30 ? "selected" : ""}>Last 30 days</option><option value="90" ${summary.range === 90 ? "selected" : ""}>Last 90 days</option><option value="365" ${summary.range === 365 ? "selected" : ""}>Last 365 days</option></select></label>
             <label>Bar appearance<select class="field" id="admin-bar-style"><option value="rounded" ${state.adminBarStyle === "rounded" ? "selected" : ""}>Rounded</option><option value="square" ${state.adminBarStyle === "square" ? "selected" : ""}>Square</option><option value="outline" ${state.adminBarStyle === "outline" ? "selected" : ""}>Outlined</option></select></label>
         </div>
 
+        <div class="admin-stat-grid">
+            ${adminStatLink("Open reports", reports.open, "#/admin/reports")}
+            ${adminStatLink("Open appeals", appeals.open, "#/admin/appeals")}
+        </div>
+
+        <div class="section-title">Fbay</div>
         <div class="admin-stat-grid">
             <article class="panel admin-stat"><span>Fbay users</span><b>${adminNumber(summary.totals.users)}</b><small>Seen in the marketplace</small></article>
             <article class="panel admin-stat"><span>Active listings</span><b>${adminNumber(summary.totals.activeListings)}</b><small>${adminNumber(summary.totals.auctions)} active auctions</small></article>
@@ -2551,8 +2793,11 @@ async function renderAdminDashboard() {
             ${totals.failedDeliveries ? stat("Failed deliveries", totals.failedDeliveries) : ""}
         </div>
 
+        <div class="section-title">Formhire</div>
+        ${formhireStats}
+
         <section class="panel admin-section">
-            <div class="admin-section-head"><div><h3>Marketplace activity</h3><p class="muted">Choose the statistics and date range shown in the chart.</p></div></div>
+            <div class="admin-section-head"><div><h3>Fbay activity</h3><p class="muted">Choose the statistics and date range shown in the chart.</p></div></div>
             <div class="admin-metric-options">${Object.entries(ADMIN_METRICS).map(([key, label]) => `<label><input type="checkbox" data-admin-metric="${key}" ${enabledMetrics.includes(key) ? "checked" : ""}> ${label}</label>`).join("")}</div>
             <div id="admin-charts">${enabledMetrics.length ? adminChartMarkup(summary, enabledMetrics, state.adminBarStyle) : `<div class="empty admin-empty">Select at least one statistic to display.</div>`}</div>
         </section>
@@ -2588,7 +2833,6 @@ async function renderAdminDashboard() {
             <div id="admin-activity-results"><div class="muted">Loading activity...</div></div>
         </section>
     </div>`);
-    bindAdminShell();
 
     $("#admin-range").onchange = async (event) => {
         state.adminRange = Number(event.target.value);
@@ -2674,7 +2918,7 @@ async function signOut() {
 const ANNOUNCE_BUTTON = `<button class="btn" id="admin-run-btn">Do the Thing</button><button class="btn" id="admin-banner-btn">Scrolling Banner</button><button class="btn primary" id="admin-announce-btn">${icon("speaker", { size: 20 })} Send Announcement</button>`;
 
 const ADMIN_STATUSES = { "": "Any status", active: "Active", awaiting_payment: "Awaiting payment", sold: "Sold", traded: "Traded", refunded: "Refunded", removed: "Removed", canceled: "Canceled", ended: "Ended", unpaid: "Unpaid" };
-const ADMIN_ACTION_LABELS = { pool_deposit: "Added to pool", remove_listing: "Removed listing", refund: "Refunded", ban: "Banned", unban: "Unbanned", auto_ban: "Banned for not paying", formhire_ban: "Banned from Formhire", formhire_unban: "Unbanned from Formhire", formhire_auto_ban: "Banned from Formhire for not paying", formhire_remove_service: "Removed Formhire service", formhire_cancel_order: "Cancelled Formhire order", formhire_close_request: "Closed Formhire request", announce: "Announcement", banner: "Put up banner", end_banner: "Took down banner", run: "Did the Thing", decline_refund: "Declined refund", restart_hunt: "Restarted code hunt", approve_ad: "Approved ad", decline_ad: "Declined ad", stop_ad: "Stopped ad" };
+const ADMIN_ACTION_LABELS = { pool_deposit: "Added to pool", remove_listing: "Removed listing", refund: "Refunded", ban: "Banned", unban: "Unbanned", auto_ban: "Banned for not paying", formhire_ban: "Banned from Formhire", formhire_unban: "Unbanned from Formhire", formhire_auto_ban: "Banned from Formhire for not paying", formhire_remove_service: "Removed Formhire service", formhire_cancel_order: "Cancelled Formhire order", formhire_close_request: "Closed Formhire request", formhire_remove_file: "Removed Formhire picture", announce: "Announcement", banner: "Put up banner", end_banner: "Took down banner", run: "Did the Thing", decline_refund: "Declined refund", restart_hunt: "Restarted code hunt", approve_ad: "Approved ad", decline_ad: "Declined ad", stop_ad: "Stopped ad" };
 
 /**
  * Digipogs to send so the recipient gets `amount` after Formbar's 10% transfer tax (same as the server).
@@ -2857,12 +3101,28 @@ async function restartCodeHuntFlow() {
 /** Ban a user by ID. */
 const BAN_LENGTHS = { 1: "1 hour", 24: "1 day", 72: "3 days", 168: "1 week", 720: "30 days", 0: "Permanent (until unbanned)" };
 
-async function adminBanFlow(user, after) {
-    const current = user.ban?.expiresAt ? `<p class="muted">They already have a ban that ends ${esc(new Date(user.ban.expiresAt).toLocaleString())}. This replaces it.</p>` : "";
+/**
+ * Ban someone from both sites, or from Formhire only.
+ * @param {Object} user - {id, displayName, ban?, formhireBan?}
+ * @param {() => void} [after]
+ * @param {"fbay"|"formhire"} [from] - What the dialog starts on: Formhire for a report from there.
+ */
+async function adminBanFlow(user, after, from = user.formhireBan && !user.ban ? "formhire" : "fbay") {
+    const now = (site) => {
+        const ban = site === "formhire" ? user.formhireBan : user.ban;
+        if (!ban) return "";
+        if (ban.untilPaid) return "They're already banned from Formhire until they pay what they owe. This replaces it, so paying won't lift it any more.";
+        return `They already have ${site === "formhire" ? "a Formhire" : "a"} ban${ban.expiresAt ? ` that ends ${new Date(ban.expiresAt).toLocaleString()}` : " with no end"}. This replaces it.`;
+    };
+    const about = {
+        fbay: "They are signed out and can't use Fbay or Formhire until the ban ends or they're unbanned. Their listings are removed (items go back to them), offers withdrawn, bids dropped and unpaid sales called off. On Formhire their services are paused, orders that haven't been delivered are cancelled and their open requests are closed.",
+        formhire: "They can't use Formhire until the ban ends or they're unbanned, but they can still use Fbay and pay what they owe. Their services are paused, orders that haven't been delivered are cancelled and their open requests are closed.",
+    };
     const values = await formDialog({
         title: `Ban ${user.displayName}?`,
-        body: `${current}
-            <p>They are signed out and can't use Fbay or Formhire until the ban ends or they're unbanned. Their listings are removed (items go back to them), offers withdrawn, bids dropped and unpaid sales called off. On Formhire their services are paused, orders that haven't been delivered are cancelled and their open requests are closed.</p>
+        body: `<label>Ban from<select class="field" name="site"><option value="fbay">Fbay and Formhire</option><option value="formhire"${from === "formhire" ? " selected" : ""}>Formhire only</option></select></label>
+            <p class="muted" id="ban-now"></p>
+            <p id="ban-about"></p>
             <label>How long<select class="field" name="hours">${Object.entries(BAN_LENGTHS)
                 .sort(([a], [b]) => (Number(a) || Infinity) - (Number(b) || Infinity))
                 .map(([h, label]) => `<option value="${h}"${h === "24" ? " selected" : ""}>${label}</option>`)
@@ -2870,12 +3130,19 @@ async function adminBanFlow(user, after) {
             <label>Reason (shown to them)<input class="field" name="reason" maxlength="200" placeholder="Optional"></label>`,
         ok: "Ban",
         danger: true,
+        onChange: (v, root) => {
+            root.querySelector("#ban-now").textContent = now(v.site);
+            root.querySelector("#ban-about").textContent = about[v.site];
+        },
     });
     if (!values) return;
+    const formhire = values.site === "formhire";
     try {
-        const r = await api("POST", `/admin/users/${user.id}/ban`, { reason: values.reason, hours: Number(values.hours) || null });
+        const r = await api("POST", `/admin/users/${user.id}/${formhire ? "formhire-ban" : "ban"}`, { reason: values.reason, hours: Number(values.hours) || null });
+        const until = r.expiresAt ? `until ${new Date(r.expiresAt).toLocaleString()}` : "until unbanned";
         sfx.play("reverb");
-        toast("User banned", `${user.displayName} is banned${r.expiresAt ? ` until ${new Date(r.expiresAt).toLocaleString()}` : " until unbanned"}. ${r.removedListings} listing${r.removedListings === 1 ? "" : "s"} removed, ${r.withdrawnOffers} offer${r.withdrawnOffers === 1 ? "" : "s"} withdrawn.`, { sound: false });
+        if (formhire) toast("Banned from Formhire", `${user.displayName} is banned from Formhire ${until}.`, { sound: false });
+        else toast("User banned", `${user.displayName} is banned ${until}. ${r.removedListings} listing${r.removedListings === 1 ? "" : "s"} removed, ${r.withdrawnOffers} offer${r.withdrawnOffers === 1 ? "" : "s"} withdrawn.`, { sound: false });
         after?.();
     } catch (err) {
         errorDialog(err);
@@ -2894,9 +3161,27 @@ async function adminUnbanFlow(user, after) {
     }
 }
 
+/** Lift a Formhire-only ban. */
+async function adminFormhireUnbanFlow(user, after) {
+    if (!(await confirm(`Unban ${user.displayName} from Formhire?`, "<p>They will be able to use Formhire again.</p>", "Unban", "Cancel"))) return;
+    try {
+        await api("POST", `/admin/users/${user.id}/formhire-unban`);
+        sfx.play("reverb");
+        toast("Unbanned from Formhire", user.displayName, { sound: false });
+        after?.();
+    } catch (err) {
+        errorDialog(err);
+    }
+}
+
+/** Someone's name on the admin panel, linking to their profile on the site it's about. */
+const adminUserLink = (u, site) => `<a href="#/${site === "formhire" ? "formhire/" : ""}user/${u.id}"><b>${esc(u.displayName)}</b></a>`;
+const SITE_LABELS = { fbay: "Fbay", formhire: "Formhire" };
+const siteTag = (site) => `<span class="type-chip">${SITE_LABELS[site]}</span>`;
+
 /** One line about a ban: who gave it, when, until when, and why. */
 function banLine(ban, where) {
-    return `<div class="muted" style="font-size:13px">Banned from ${where} by ${esc(ban.by.displayName)} ${ago(ban.createdAt)}${ban.expiresAt ? `, until ${esc(new Date(ban.expiresAt).toLocaleString())}` : ""}${ban.reason ? `: “${esc(ban.reason)}”` : ""}</div>`;
+    return `<div class="muted" style="font-size:13px">Banned from ${where} by ${esc(ban.by.displayName)} ${ago(ban.createdAt)}${ban.untilPaid ? ", until they pay what they owe" : ban.expiresAt ? `, until ${esc(new Date(ban.expiresAt).toLocaleString())}` : ""}${ban.reason ? `: “${esc(ban.reason)}”` : ""}</div>`;
 }
 
 /**
@@ -2907,12 +3192,13 @@ function adminUserRow(u) {
     const tags = [
         u.isAdmin ? `<span class="status-pill admin">admin</span>` : "",
         u.ban ? `<span class="status-pill banned">banned</span>` : "",
-        u.formhireBan ? `<a class="status-pill banned" href="#/formhire/admin/users" title="Managed on Formhire's admin panel">banned from Formhire</a>` : "",
+        u.formhireBan ? `<span class="status-pill banned">banned from Formhire</span>` : "",
     ].join(" ");
     let action = "";
     if (!(u.isEscrow || u.isProtected || u.id === state.user.id)) {
         if (u.ban) action += `<button class="btn small" data-unban="${u.id}">Unban</button>`;
-        if (!u.ban || u.ban.expiresAt) action += `<button class="btn small danger" data-ban="${u.id}"${u.ban ? ` title="Change how long the ban lasts"` : ""}>${u.ban ? "Change Ban" : "Ban"}</button>`;
+        if (u.formhireBan) action += `<button class="btn small" data-formhire-unban="${u.id}">${u.ban ? "Unban from Formhire" : "Unban"}</button>`;
+        if (!u.ban || u.ban.expiresAt) action += `<button class="btn small danger" data-ban="${u.id}"${u.ban || u.formhireBan ? ` title="Change the ban"` : ""}>${u.ban || u.formhireBan ? "Change Ban" : "Ban"}</button>`;
     }
     return `<tr><td class="muted">#${u.id}</td><td><a href="#/user/${u.id}"><b>${esc(u.displayName)}</b></a> ${tags}
         ${u.ban ? banLine(u.ban, "Fbay and Formhire") : ""}${u.formhireBan ? banLine(u.formhireBan, "Formhire") : ""}</td>
@@ -2946,7 +3232,7 @@ function bindAdminsSection(admins, after) {
         ($("#add-admin").onclick = async () => {
             const v = await formDialog({
                 title: "Add an admin",
-                body: `<p>They can open this admin panel and Formhire's, and use every admin tool: bans, refunds, removing listings, ads, appeals and backups. Only owners can add or remove admins.</p>
+                body: `<p>They can open this admin panel and use every admin tool for Fbay and Formhire: bans, refunds, removing listings, ads, appeals and backups. Only owners can add or remove admins.</p>
                     <label>Formbar user ID<input class="field" name="id" type="number" min="1" step="1" required></label>`,
                 ok: "Make Admin",
             });
@@ -2983,30 +3269,26 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
     if (!requireLogin()) return;
     if (!state.user.admin) {
         chrome({ title: "Admin", back: "#/" });
-        view.innerHTML = `<div class="empty"><span class="ico">${icon("shield", { size: 44 })}</span>Only Fbay admins can open this page.</div>`;
+        view.innerHTML = `<div class="empty"><span class="ico">${icon("shield", { size: 44 })}</span>Only admins can open this page.</div>`;
         return;
     }
-    const tabs = ADMIN_TABS;
-    if (!tabs[tab]) tab = "overview";
+    if (!ADMIN_TAB_GROUPS.some(([, tabs]) => Object.hasOwn(tabs, tab))) tab = "overview";
     if (tab === "overview") return renderAdminDashboard();
     const reload = () => renderAdmin(tab, params);
+    const show = (body) => (view.innerHTML = adminShell(tab, body));
     chrome({ title: "Admin Panel", back: null, right: ANNOUNCE_BUTTON });
     if (tab === "appeals") {
-        // Appeals of Fbay bans (Formhire bans are appealed on Formhire's panel). See public/js/appeals.js.
+        // Appeals of Fbay and Formhire bans. See public/js/appeals.js.
         return drawAdminAppeals({
-            site: "fbay",
             params,
             api,
             formDialog,
-            hashBase: "#/admin/appeals",
-            userLink: (u) => `<a href="#/user/${u.id}"><b>${esc(u.displayName)}</b></a>`,
+            userLink: adminUserLink,
             reload,
-            show: (body) => {
-                view.innerHTML = adminShell(tabs, tab, body);
-                bindAdminShell();
-            },
+            show,
         });
     }
+    if (Object.hasOwn(FORMHIRE_ADMIN_TABS, tab)) return drawFormhireAdminTab(tab, params, { show, reload });
     let body = "";
 
     if (tab === "listings") {
@@ -3038,7 +3320,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                     : `<div class="empty">No listings match.</div>`
             }`;
         const go = (changes) => (location.hash = `#/admin/listings?${new URLSearchParams({ search, status, page: 1, ...changes })}`);
-        view.innerHTML = adminShell(tabs, tab, body);
+        view.innerHTML = adminShell(tab, body);
         $("#admin-search").onsubmit = (e) => {
             e.preventDefault();
             const f = new FormData(e.target);
@@ -3049,7 +3331,6 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
         const find = (id) => data.listings.find((l) => l.id === Number(id));
         view.querySelectorAll("[data-remove]").forEach((b) => (b.onclick = () => adminRemoveFlow(find(b.dataset.remove), reload)));
         view.querySelectorAll("[data-refund]").forEach((b) => (b.onclick = () => adminRefundFlow(find(b.dataset.refund), reload)));
-        bindAdminShell();
     } else if (tab === "refunds") {
         const status = params.get("status") === "all" ? "all" : "pending";
         const data = await api("GET", `/admin/refund-requests?${new URLSearchParams({ status })}`);
@@ -3069,12 +3350,11 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                           .join("")}</table>`
                     : `<div class="empty">${status === "pending" ? "No refund requests are waiting." : "Nobody has asked for a refund yet."}</div>`
             }`;
-        view.innerHTML = adminShell(tabs, tab, body);
+        view.innerHTML = adminShell(tab, body);
         $("#admin-search [name=status]").onchange = (e) => (location.hash = `#/admin/refunds?${new URLSearchParams({ status: e.target.value })}`);
         const find = (id) => data.requests.find((r) => r.id === Number(id));
         view.querySelectorAll("[data-refund-req]").forEach((b) => (b.onclick = () => adminRefundFlow(find(b.dataset.refundReq).listing, reload)));
         view.querySelectorAll("[data-decline-req]").forEach((b) => (b.onclick = () => adminDeclineRefundFlow(find(b.dataset.declineReq), reload)));
-        bindAdminShell();
     } else if (tab === "ads") {
         const status = ADMIN_AD_FILTERS[params.get("status")] ? params.get("status") : "pending";
         const data = await api("GET", `/admin/ads?${new URLSearchParams({ status })}`);
@@ -3098,7 +3378,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                           .join("")
                     : `<div class="empty">${status === "pending" ? "No ads are waiting for approval." : "No ads here."}</div>`
             }`;
-        view.innerHTML = adminShell(tabs, tab, body);
+        view.innerHTML = adminShell(tab, body);
         $("#admin-search [name=status]").onchange = (e) => (location.hash = `#/admin/ads?${new URLSearchParams({ status: e.target.value })}`);
         const adAction = async (path, values, done) => {
             try {
@@ -3120,19 +3400,20 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
             );
         withReason("data-decline-ad", "decline", "Decline this ad?", "Decline", "Ad declined. What its owner paid isn't refunded automatically.");
         withReason("data-stop-ad", "stop", "Stop this ad?", "Stop Ad", "Ad stopped. Fbay doesn't refund it automatically.");
-        bindAdminShell();
     } else if (tab === "reports") {
         // Reports people sent, and what the message filter caught (see lib/moderation.js).
         const status = params.get("status") === "all" ? "all" : "open";
-        const data = await api("GET", `/admin/reports?${new URLSearchParams({ status, site: "fbay" })}`);
+        const site = SITE_LABELS[params.get("site")] ? params.get("site") : "";
+        const data = await api("GET", `/admin/reports?${new URLSearchParams({ status, site })}`);
         body = `<form class="filters" id="admin-search">
                 <select class="field" name="status"><option value="open"${status === "open" ? " selected" : ""}>Open reports (${data.open})</option><option value="all"${status === "all" ? " selected" : ""}>All reports</option></select>
+                <select class="field" name="site"><option value="">Fbay and Formhire</option>${Object.entries(SITE_LABELS).map(([k, v]) => `<option value="${k}"${k === site ? " selected" : ""}>${v} only</option>`).join("")}</select>
             </form>
             ${
                 data.reports.length
                     ? `<table class="simple admin-table"><tr><th>Reported</th><th>Why</th><th>By</th><th>Status</th><th></th></tr>${data.reports
                           .map(
-                              (r) => `<tr><td><a href="#/user/${r.user.id}"><b>${esc(r.user.displayName)}</b></a><div class="muted" style="font-size:12px">${r.user.reports} report${r.user.reports === 1 ? "" : "s"} in all${r.user.ban ? " · banned" : ""}</div></td>
+                              (r) => `<tr><td>${adminUserLink(r.user, r.site)} ${siteTag(r.site)}<div class="muted" style="font-size:12px">${r.user.reports} report${r.user.reports === 1 ? "" : "s"} in all${r.user.ban ? " · banned" : r.user.formhireBan ? " · banned from Formhire" : ""}</div></td>
                             <td><b>${esc(r.reason)}</b>${r.details ? `<div>${esc(r.details)}</div>` : ""}<div class="muted" style="font-size:12px">${esc(r.place)}${r.place ? " · " : ""}${ago(r.createdAt)}</div></td>
                             <td>${esc(r.reporter.displayName)}</td><td><span class="status-pill ${r.status === "open" ? "pending" : "done"}">${r.status}</span></td>
                             <td class="actions-cell">${r.status === "open" ? `<button class="btn small danger" data-ban-report="${r.id}">Ban</button><button class="btn small" data-close-report="${r.id}">Close</button>` : ""}</td></tr>`
@@ -3145,14 +3426,14 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                 data.flags.length
                     ? `<table class="simple admin-table"><tr><th>Who</th><th>What they wrote</th><th>Where</th><th></th></tr>${data.flags
                           .map(
-                              (f) => `<tr><td><a href="#/user/${f.user.id}"><b>${esc(f.user.displayName)}</b></a><div class="muted" style="font-size:12px">${ago(f.createdAt)}</div></td>
+                              (f) => `<tr><td>${adminUserLink(f.user, f.site)} ${siteTag(f.site)}<div class="muted" style="font-size:12px">${ago(f.createdAt)}</div></td>
                             <td><span class="muted">[${esc(f.kind)}]</span> ${esc(f.text)}</td><td>${esc(f.place)}</td><td>${f.banned ? `<span class="status-pill failed">banned 2h</span>` : `<span class="status-pill">blocked</span>`}</td></tr>`
                           )
                           .join("")}</table>`
                     : `<div class="empty">Nothing caught yet.</div>`
             }`;
-        view.innerHTML = adminShell(tabs, tab, body);
-        $("#admin-search [name=status]").onchange = (e) => (location.hash = `#/admin/reports?status=${e.target.value}`);
+        view.innerHTML = adminShell(tab, body);
+        $("#admin-search").onchange = (e) => (location.hash = `#/admin/reports?${new URLSearchParams(new FormData(e.currentTarget))}`);
         const find = (id) => data.reports.find((r) => r.id === Number(id));
         view.querySelectorAll("[data-close-report]").forEach(
             (b) =>
@@ -3169,13 +3450,16 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
             (b) =>
                 (b.onclick = () => {
                     const r = find(b.dataset.banReport);
-                    adminBanFlow({ ...r.user }, async () => {
-                        await api("POST", `/admin/reports/${r.id}/close`).catch(() => {});
-                        reload();
-                    });
+                    adminBanFlow(
+                        r.user,
+                        async () => {
+                            await api("POST", `/admin/reports/${r.id}/close`).catch(() => {});
+                            reload();
+                        },
+                        r.site
+                    );
                 })
         );
-        bindAdminShell();
     } else if (tab === "users") {
         const search = params.get("search") || "";
         const data = await api("GET", `/admin/users?${new URLSearchParams({ search })}`);
@@ -3184,11 +3468,12 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
                 <button class="btn" type="submit">${icon("search", { size: 20 })} Search</button>
                 <button class="btn danger" type="button" id="ban-by-id">Ban by ID</button>
             </form>
+            <p class="muted" style="font-size:14px">A ban can cover both sites or Formhire only. You pick when you tap Ban.</p>
             ${adminsSection(data.admins || [])}
             ${data.banned.length ? `<div class="section-title">Banned</div><table class="simple admin-table">${data.banned.map(adminUserRow).join("")}</table>` : ""}
             <div class="section-title">${search ? "Matching users" : "Users"}</div>
             ${data.users.length ? `<table class="simple admin-table">${data.users.map(adminUserRow).join("")}</table>` : `<div class="empty">No users match.</div>`}`;
-        view.innerHTML = adminShell(tabs, tab, body);
+        view.innerHTML = adminShell(tab, body);
         $("#admin-search").onsubmit = (e) => {
             e.preventDefault();
             location.hash = `#/admin/users?${new URLSearchParams({ search: String(new FormData(e.target).get("search")).trim() })}`;
@@ -3196,6 +3481,7 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
         const all = [...data.banned, ...data.users];
         view.querySelectorAll("[data-ban]").forEach((b) => (b.onclick = () => adminBanFlow(all.find((u) => u.id === Number(b.dataset.ban)), reload)));
         view.querySelectorAll("[data-unban]").forEach((b) => (b.onclick = () => adminUnbanFlow(all.find((u) => u.id === Number(b.dataset.unban)), reload)));
+        view.querySelectorAll("[data-formhire-unban]").forEach((b) => (b.onclick = () => adminFormhireUnbanFlow(all.find((u) => u.id === Number(b.dataset.formhireUnban)), reload)));
         bindAdminsSection(data.admins || [], reload);
         $("#ban-by-id").onclick = async () => {
             const v = await formDialog({ title: "Ban by user ID", body: `<label>Formbar user ID<input class="field" name="id" type="number" min="1" step="1"></label>`, ok: "Next" });
@@ -3204,10 +3490,9 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
             if (!Number.isInteger(id) || id < 1) return errorDialog("Enter a Formbar user ID.");
             adminBanFlow(all.find((u) => u.id === id) || { id, displayName: `User #${id}` }, reload);
         };
-        bindAdminShell();
     } else if (tab === "data") {
         const hunt = await api("GET", "/admin/code-hunt").catch(() => null);
-        view.innerHTML = adminShell(tabs, tab, `<div class="admin-page">
+        view.innerHTML = adminShell(tab, `<div class="admin-page">
             <div class="panel"><h3>Download a backup</h3>
                 <p>Save everything on this server (listings, bids, offers, deliveries, feedback, bans and more) as one Fbay data file. Fbay also saves this automatically every minute next to its database.</p>
                 <a class="btn primary" href="/api/admin/export" download>${icon("box", { size: 20 })} Download Data</a>
@@ -3220,7 +3505,6 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
             </div>
             ${codeHuntPanel(hunt)}
         </div>`);
-        bindAdminShell();
         $("#code-hunt-restart") && ($("#code-hunt-restart").onclick = () => restartCodeHuntFlow());
         $("#import-file").onchange = async (e) => {
             const file = e.target.files?.[0];
@@ -3261,18 +3545,18 @@ async function renderAdmin(tab = "overview", params = new URLSearchParams()) {
     }
 }
 
-const ADMIN_TABS = { overview: "Overview", listings: "Listings", refunds: "Refund Requests", ads: "Ads", reports: "Reports", appeals: "Appeals", users: "Users", data: "Backup & Restore" };
+/** One admin panel for both sites: what they share, then what only one of them has. */
+const ADMIN_TAB_GROUPS = [
+    ["Fbay and Formhire", { overview: ["Overview"], reports: ["Reports"], appeals: ["Appeals"], users: ["Users"], data: ["Backup & Restore"] }],
+    ["Fbay", { listings: ["Listings"], refunds: ["Refund Requests"], ads: ["Ads"] }],
+    ["Formhire", FORMHIRE_ADMIN_TABS],
+];
 const ADMIN_AD_FILTERS = { pending: "Waiting for approval", approved: "Approved, not paid", live: "Running", all: "All ads" };
 const REFUND_REQUEST_STATUSES = { pending: "Waiting", approved: "Refunded", declined: "Declined" };
 
-function adminShell(tabs, tab, body) {
-    return `<div class="filters"><div class="tabs">${Object.entries(tabs)
-        .map(([k, v]) => `<button class="tab${k === tab ? " active" : ""}" data-admin-tab="${k}">${v}</button>`)
-        .join("")}</div></div>${body}`;
-}
-
-function bindAdminShell() {
-    view.querySelectorAll("[data-admin-tab]").forEach((b) => (b.onclick = () => (location.hash = `#/admin/${b.dataset.adminTab}`)));
+/** The admin panel's tabs with a tab's page under them. */
+function adminShell(tab, body) {
+    return `<div class="admin-tabs">${groupedTabs(ADMIN_TAB_GROUPS, tab, (k) => `#/admin/${k}`)}</div><div class="admin-body">${body}</div>`;
 }
 
 /* Router */
@@ -3284,10 +3568,13 @@ async function render() {
     const parts = path.split("/").filter(Boolean);
     $("#drawer").classList.add("hidden");
     sfx.setMusicTrack(trackForHash());
-    const publicRoutes = ["", "shop", "listing", "user", "login", "settings", "colors", "formhire"];
-    // Formhire pages are yellow with their own logo; the login and settings pages keep the side you came from.
+    const publicRoutes = ["", "shop", "listing", "user", "login", "settings", "colors", "help", "formhire"];
+    // Formhire pages are yellow with their own logo; the login, settings and
+    // admin pages (shared by both) keep the side you came from.
+    // Formhire used to have its own admin panel: old links open the same tab of the shared one.
+    if (parts[0] === "formhire" && parts[1] === "admin") return location.replace(`#/admin${parts[2] ? `/${parts[2]}` : ""}${query ? `?${query}` : ""}`);
     if (parts[0] === "formhire") setSite("formhire");
-    else if (!["login", "settings"].includes(parts[0])) setSite("fbay");
+    else if (!["login", "settings", "admin"].includes(parts[0])) setSite("fbay");
     if (!state.user && !publicRoutes.includes(parts[0] || "")) return requireLogin();
     try {
         if (!parts.length) await renderHome();
@@ -3301,9 +3588,11 @@ async function render() {
         else if (parts[0] === "login") await renderLogin(params);
         else if (parts[0] === "settings") await renderSettings();
         else if (parts[0] === "colors") await renderColorShop();
+        else if (parts[0] === "help") renderHelp({ chrome, view, config: state.config }, parts.slice(1), "fbay");
         else if (parts[0] === "admin") await renderAdmin(parts[1], params);
         // Formhire's own Color Shop (the same page, with Formhire's colors on).
     else if (parts[0] === "formhire" && parts[1] === "colors") await renderColorShop();
+    else if (parts[0] === "formhire" && parts[1] === "help") renderHelp({ chrome, view, config: state.config }, parts.slice(2), "formhire");
     else if (parts[0] === "formhire") await renderFormhire(parts.slice(1), params);
         else errorScreen(Object.assign(new Error("There's no page at this address."), { status: 404 }));
     } catch (err) {
@@ -4094,25 +4383,8 @@ document.addEventListener("click", (e) => {
     if (!drawer.classList.contains("hidden") && !e.target.closest("#drawer, #btn-notifications")) drawer.classList.add("hidden");
 });
 
-$("#btn-help").onclick = () =>
-    document.documentElement.dataset.site === "formhire" ? showFormhireGuide() : dialog({
-        title: "How Fbay works",
-        left: true,
-        body: `<ul class="help-list">
-            <li><b>Buy It Now</b>: pay the price and the item is yours. Some sellers take <b>offers</b>.</li>
-            <li><b>Cart</b>: add Buy It Now items to your cart and buy them all at once with one PIN. Each seller is paid in one go.</li>
-            <li><b>Auctions</b>: highest bid when time runs out wins. Bids in the last 30 seconds add 30 more seconds.</li>
-            <li><b>Trades</b>: offer items from your inventory (and digipogs if you like).</li>
-            <li><b>Escrow keeps everyone honest.</b> Listed items (and items offered in trades) are held by Fbay. When a deal finishes, Fbay delivers them to your Formbar inventory. If a listing ends or an offer is declined, the items come back automatically.</li>
-            <li><b>Digipogs are only paid once, when a deal is made.</b> Bids and offers cost nothing until you win or the seller accepts. Winners have ${state.config.paymentHours} hours to pay.</li>
-            <li>Sellers can add up to ${state.config.maxSellerTags} tags from a fixed list to their listings, and buyers can browse by tag. Admins can tag any listing, including with admin-only tags like Staff Pick.</li>
-            <li>Sellers can promote an active listing like an ad: they buy impressions (${state.config.promote?.pogsPerImpression ?? 2} digipogs each) and it shows at the top of browse and search with a small "Promoted" tag.</li>
-            <li>Sellers can add percentage-off discounts to active fixed-price listings. Discounts are based on the regular price and stay until changed or the listing sells.</li>
-            <li>Every purchase includes a <b>${state.config.taxPercent}% Fbay sales tax</b> paid into Formbar pool #${state.config.taxPoolId}. Formbar also takes its own ${state.config.formbarTransferTaxPercent}% on every digipog transfer.</li>
-            <li>Every payment needs your <b>Formbar PIN</b>. It goes straight to Formbar and is never saved.</li>
-            <li>Check <b>My Fbay → Deliveries</b> to see everything Fbay has sent you.</li>
-        </ul>`,
-    });
+// The tutorial (help.js), on whichever site you're on.
+$("#btn-help").onclick = () => (location.hash = document.documentElement.dataset.site === "formhire" ? "#/formhire/help" : "#/help");
 
 /* Boot */
 
@@ -4257,7 +4529,7 @@ const loader = {
     },
 };
 
-setupFormhire({ api, chrome, state, view, requireLogin, refreshMe, loadDesigns, mountDesignPicker, MascotRig, pickListingImage, photoCredit, formDialog, adminNumber });
+setupFormhire({ api, chrome, state, view, requireLogin, refreshMe, loadDesigns, mountDesignPicker, MascotRig, pickListingImage, photoCredit, formDialog, adminStatLink });
 drawSiteSwitch();
 
 async function boot() {
@@ -4281,12 +4553,13 @@ async function boot() {
         startBuddy();
         // Signed in here before but the Formbar sign-in ran out: renew it instead of showing the login page.
         if (!state.user && renewSignIn()) return;
-        if (!state.user && !location.hash.startsWith("#/login") && !location.hash.startsWith("#/shop") && !location.hash.startsWith("#/listing") && !location.hash.startsWith("#/formhire")) {
+        if (!state.user && !location.hash.startsWith("#/login") && !location.hash.startsWith("#/shop") && !location.hash.startsWith("#/listing") && !location.hash.startsWith("#/help") && !location.hash.startsWith("#/formhire")) {
             location.hash = "#/login";
         }
         await loader.files("Loading sounds and music...", [...sfx.soundFiles(), sfx.musicFile(trackForHash())], 85);
         await loader.step("Loading the shop...", () => render(), 5);
-        catchUpAnnouncements().catch(() => {});
+        askRules({ user: state.user, config: state.config, api }).catch((err) => console.error(err));
+        rulesAgreed.then(catchUpAnnouncements).catch(() => {});
         loadBanner().catch(() => {});
     } catch (err) {
         ok = false;

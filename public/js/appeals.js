@@ -1,7 +1,7 @@
 // Ban appeals (see lib/appeals.js), shared by Fbay and Formhire:
 //  - appealBox: on Fbay's sign-in page after a banned person signs in, and on Formhire's ban screen.
 //    It shows their appeal if they sent one, or a form to send one (once per ban).
-//  - drawAdminAppeals: the Appeals tab of each admin panel, where admins accept (lift the ban) or
+//  - drawAdminAppeals: the Appeals tab of the admin panel, where admins accept (lift the ban) or
 //    decline (keep it, with a note the person sees).
 
 import { esc, ago, toast, errorDialog, pinPad } from "./ui.js";
@@ -98,43 +98,43 @@ export async function appealBox(el, site, api) {
 }
 
 /**
- * The Appeals tab of an admin panel.
+ * The Appeals tab of the admin panel: appeals of Fbay and Formhire bans together.
  * @param {Object} opts
- * @param {string} opts.site - "fbay" or "formhire".
  * @param {URLSearchParams} opts.params
  * @param {Function} opts.api
  * @param {Function} opts.formDialog
  * @param {(body: string) => void} opts.show - Puts the tab's HTML in the panel.
- * @param {string} opts.hashBase - "#/admin/appeals" or "#/formhire/admin/appeals".
- * @param {(user: {id: number, displayName: string}) => string} opts.userLink
+ * @param {(user: {id: number, displayName: string}, site: string) => string} opts.userLink
  * @param {() => void} opts.reload
  */
-export async function drawAdminAppeals({ site, params, api, formDialog, show, hashBase, userLink, reload }) {
+export async function drawAdminAppeals({ params, api, formDialog, show, userLink, reload }) {
     const status = params.get("status") === "all" ? "all" : "open";
+    const site = SITE_NAMES[params.get("site")] ? params.get("site") : "";
     const data = await api("GET", `/admin/appeals?${new URLSearchParams({ site, status })}`);
     const until = (b) => (b.untilPaid ? "until they pay what they owe" : b.expiresAt ? `until ${new Date(b.expiresAt).toLocaleString()}` : "permanent");
     show(`<form class="filters" id="appeal-filter">
             <select class="field" name="status"><option value="open"${status === "open" ? " selected" : ""}>Open appeals (${data.open})</option><option value="all"${status === "all" ? " selected" : ""}>All appeals</option></select>
+            <select class="field" name="site"><option value="">Fbay and Formhire</option>${Object.entries(SITE_NAMES).map(([k, v]) => `<option value="${k}"${k === site ? " selected" : ""}>${v} only</option>`).join("")}</select>
         </form>
         ${
             data.appeals.length
                 ? `<table class="simple admin-table appeal-table"><tr><th>Who</th><th>Their ban</th><th>Their appeal</th><th>Status</th><th></th></tr>${data.appeals
                       .map(
-                          (a) => `<tr><td>${userLink(a.user)}<div class="muted" style="font-size:12px">${ago(a.createdAt)}</div></td>
-                        <td>${esc(a.ban.reason || "No reason given")}<div class="muted" style="font-size:12px">${until(a.ban)}${a.status === "open" && !a.stillBanned ? " · already over" : ""}</div></td>
+                          (a) => `<tr><td>${userLink(a.user, a.site)}<div class="muted" style="font-size:12px">${ago(a.createdAt)}</div></td>
+                        <td><span class="type-chip">${SITE_NAMES[a.site]}</span> ${esc(a.ban.reason || "No reason given")}<div class="muted" style="font-size:12px">${until(a.ban)}${a.status === "open" && !a.stillBanned ? " · already over" : ""}</div></td>
                         <td class="appeal-msg">${esc(a.message)}${a.note ? `<div class="muted" style="font-size:12px">Note: ${esc(a.note)}</div>` : ""}</td>
                         <td><span class="status-pill ${STATUS_PILL[a.status]}">${a.status}</span>${a.handledBy ? `<div class="muted" style="font-size:12px">by ${esc(a.handledBy.displayName)}</div>` : ""}</td>
                         <td class="actions-cell">${a.status === "open" ? `<button class="btn small primary" data-accept="${a.id}">Accept</button><button class="btn small danger" data-decline="${a.id}">Decline</button>` : ""}</td></tr>`
                   )
                       .join("")}</table>`
-                : `<div class="empty">No ${status === "open" ? "open " : ""}appeals${site === "formhire" ? " of Formhire bans" : ""}.</div>`
+                : `<div class="empty">No ${status === "open" ? "open " : ""}appeals${site ? ` of ${SITE_NAMES[site]} bans` : ""}.</div>`
         }`);
-    document.querySelector("#appeal-filter [name=status]").onchange = (e) => (location.hash = `${hashBase}?status=${e.target.value}`);
+    document.querySelector("#appeal-filter").onchange = (e) => (location.hash = `#/admin/appeals?${new URLSearchParams(new FormData(e.currentTarget))}`);
     const find = (id) => data.appeals.find((a) => a.id === Number(id));
     const decide = async (a, accept) => {
         const values = await formDialog({
             title: accept ? "Accept appeal" : "Decline appeal",
-            body: `<p>${accept ? `This lifts <b>${esc(a.user.displayName)}</b>'s ${SITE_NAMES[site]} ban.` : `<b>${esc(a.user.displayName)}</b> stays banned and can't appeal this ban again.`}</p>
+            body: `<p>${accept ? `This lifts <b>${esc(a.user.displayName)}</b>'s ${SITE_NAMES[a.site]} ban${a.site === "fbay" ? ", which covers Formhire too" : ""}.` : `<b>${esc(a.user.displayName)}</b> stays banned and can't appeal this ban again.`}</p>
                 <label>Note to them<textarea class="field" name="note" rows="3" maxlength="500" placeholder="Optional"></textarea></label>`,
             ok: accept ? "Accept and Unban" : "Decline",
             danger: !accept,

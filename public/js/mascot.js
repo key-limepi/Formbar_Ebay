@@ -13,7 +13,7 @@
 
 import { play } from "./sfx.js";
 import { getSettings } from "./settings.js";
-import { EFFECTS, effectFrame, hueShifted, currentColors } from "./colors.js";
+import { effectOf, effectSheet, hueShifted, currentColors } from "./colors.js";
 
 /**
  * Each mascot's pictures and where each one sits, in picture pixels: the whole picture's size, the
@@ -120,6 +120,17 @@ function rigHTML(c) {
 </span>`;
 }
 
+/**
+ * Mascots scrolled out of sight stand still (fbay.css, .m-away), so a page full of them stays quick.
+ */
+const onScreen = window.IntersectionObserver && new IntersectionObserver((seen) => seen.forEach((e) => e.target.classList.toggle("m-away", !e.isIntersecting)), { rootMargin: "80px" });
+
+/**
+ * How far to turn a mascot's own pictures for a Color Shop color. Gigi is green and Market is purple,
+ * so he turns further to end up in the same color. The free color (Market's purple) is his own green.
+ */
+const turnFor = (character, turn) => (character === "hire" && typeof turn === "number" && turn !== 0 ? turn + HIRE_TURN : turn);
+
 /** @type {WeakMap<HTMLElement, MascotRig>} each mascot on the page, by its element */
 const rigs = new WeakMap();
 
@@ -136,6 +147,7 @@ export class MascotRig {
         this.el = document.createElement("span");
         this.el.className = `mascot-rig ${className}`.trim();
         rigs.set(this.el, this);
+        onScreen?.observe(this.el);
         this.timers = new Set();
         this.alive = true;
         this.setTurn(turn);
@@ -168,11 +180,7 @@ export class MascotRig {
     refreshLook() {
         const formhire = document.documentElement.dataset.site === "formhire";
         this.setCharacter(formhire ? "hire" : "market");
-        const turn = this.turn ?? currentColors().mascotTurn;
-        // He's green and Market is purple, so he turns further to end up in the same color. The free
-        // color (Market's purple) is his own green.
-        if (formhire) paintRig(this.el, typeof turn === "number" && turn !== 0 ? turn + HIRE_TURN : turn);
-        else paintRig(this.el, turn);
+        paintRig(this.el, turnFor(this.character, this.turn ?? currentColors().mascotTurn));
     }
 
     /** @param {keyof CHARACTERS} name */
@@ -238,6 +246,8 @@ export class MascotRig {
     /** Blink every few seconds, sometimes twice. */
     scheduleBlink() {
         this.later(() => {
+            // Gone from the page: stop, or every mascot ever shown would go on blinking unseen.
+            if (!this.el.isConnected) return this.stop();
             this.blink();
             if (Math.random() < 0.25) this.later(() => this.blink(), 260);
             this.scheduleBlink();
@@ -269,114 +279,144 @@ export class MascotRig {
         flap();
     }
 
-    destroy() {
+    /** Stop everything it does by itself. */
+    stop() {
         this.alive = false;
         for (const t of this.timers) clearTimeout(t);
         this.timers.clear();
+        onScreen?.unobserve(this.el);
+    }
+
+    destroy() {
+        this.stop();
         this.el.remove();
     }
 }
 
+/** The pictures a moving color changes. The eyes and mouths are plain white, which it leaves alone. */
+const MOVING_PARTS = ".m-bag, .m-foot";
+
 /**
- * Show a mascot's pictures hue shifted by `turn` degrees (the originals at 0). "rainbow" keeps
- * cycling through every hue (see the rainbow loop below).
+ * Show a mascot's pictures hue shifted by `turn` degrees (the originals at 0), or in one of the
+ * named colors. The moving ones (rainbow and the effects) are drawn by the loop below.
  * @param {HTMLElement} el - A .mascot-rig.
- * @param {number|"rainbow"|"black"|"white"} turn
+ * @param {number|string} turn
  */
 function paintRig(el, turn) {
     el.dataset.painting = String(turn);
-    if (turn === "rainbow") return startRainbow();
-    if (Object.hasOwn(EFFECTS, turn)) {
-        // Show the first frame right away (not her own color) while the rest are made.
-        el.querySelectorAll("img[data-part]").forEach((part) =>
-            effectFrame(part.dataset.part, turn, 0)
-                .then((url) => {
-                    if (el.dataset.painting === turn) part.src = url;
-                })
-                .catch(() => {})
-        );
-        return startEffect(turn);
-    }
-    el.querySelectorAll("img[data-part]").forEach((part) => {
-        hueShifted(part.dataset.part, turn)
+    const moves = effectOf(turn);
+    el.querySelectorAll("[data-part]").forEach((part) => {
+        if (moves && part.matches(MOVING_PARTS)) return drawMoving(el, part, String(turn));
+        const pic = swapPart(part, "img");
+        hueShifted(part.dataset.part, moves ? 0 : turn)
             .then((url) => {
-                if (el.dataset.painting === String(turn)) part.src = url;
+                if (el.dataset.painting === String(turn) && pic.getAttribute("src") !== url) pic.src = url;
             })
             .catch(() => {});
     });
+    if (moves) startLoop();
 }
 
-/* Rainbow Market: one loop for every rainbow mascot on the page. Her pictures are hue shifted in
-   RAINBOW_STEP-degree steps (made once, then reused) and she steps through them. */
-const RAINBOW_STEP = 20;
-const RAINBOW_MS = 110;
-/** @type {Map<string, string>} "<part>|<turn>" -> URL, once it's made */
-const rainbowReady = new Map();
-let rainbowTimer = 0;
-let rainbowAt = 0;
-let rainbowIdle = 0;
-
-function startRainbow() {
-    if (rainbowTimer) return;
-    rainbowTimer = setInterval(() => {
-        const rigs = document.querySelectorAll('.mascot-rig[data-painting="rainbow"]');
-        // Stop once no rainbow mascot has been on the page for a few seconds.
-        if (!rigs.length && ++rainbowIdle > 30) {
-            rainbowIdle = 0;
-            clearInterval(rainbowTimer);
-            rainbowTimer = 0;
-            return;
-        }
-        if (rigs.length) rainbowIdle = 0;
-        rainbowAt = (rainbowAt + RAINBOW_STEP) % 360;
-        rigs.forEach((el) =>
-            el.querySelectorAll("img[data-part]").forEach((part) => {
-                const key = `${part.dataset.part}|${rainbowAt}`;
-                const url = rainbowReady.get(key);
-                if (url) part.src = url;
-                else if (!rainbowReady.has(key)) {
-                    rainbowReady.set(key, "");
-                    hueShifted(part.dataset.part, rainbowAt).then((u) => rainbowReady.set(key, u), () => rainbowReady.delete(key));
-                }
-            })
-        );
-    }, RAINBOW_MS);
+/** The same piece of a mascot as a picture ("img") or as something to draw on ("canvas"). */
+function swapPart(part, tag) {
+    if (part.localName === tag) return part;
+    const next = document.createElement(tag);
+    next.className = part.className;
+    next.style.cssText = part.style.cssText;
+    next.dataset.part = part.dataset.part;
+    if (tag === "img") Object.assign(next, { alt: "", draggable: false });
+    part.replaceWith(next);
+    return next;
 }
 
-/* Aurora and Holo: like the rainbow, one loop per effect for every mascot wearing it, stepping
-   through frames that are made once and reused (public/js/colors.js EFFECTS). */
-/** @type {Map<string, {timer: number, at: number, idle: number, ready: Map<string, string>}>} */
-const effectLoops = new Map();
+/** Put a piece in a moving color: its first frame as soon as that's painted, then the loop draws on. */
+function drawMoving(el, part, turn) {
+    effectSheet(part.dataset.part, turn)
+        .first.then((sheet) => {
+            if (el.dataset.painting !== turn || !el.contains(part)) return;
+            const canvas = swapPart(part, "canvas");
+            [canvas.width, canvas.height] = [sheet.w, sheet.h];
+            canvas.sheet = sheet;
+            drawFrame(canvas, frameNow(turn));
+        })
+        .catch(() => {});
+}
 
-/** @param {string} effect */
-function startEffect(effect) {
-    const loop = effectLoops.get(effect) || { timer: 0, at: 0, idle: 0, ready: new Map() };
-    effectLoops.set(effect, loop);
-    if (loop.timer) return;
-    const { frames, ms } = EFFECTS[effect];
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    loop.timer = setInterval(() => {
-        const rigs = document.querySelectorAll(`.mascot-rig[data-painting="${effect}"]`);
-        if (!rigs.length && ++loop.idle > 30) {
-            loop.idle = 0;
-            clearInterval(loop.timer);
-            loop.timer = 0;
-            return;
+function drawFrame(canvas, at) {
+    const { sheet } = canvas;
+    // Still being painted: hold the frame that's showing.
+    if (at >= sheet.done && canvas.drawn) return;
+    canvas.drawn = true;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, sheet.w, sheet.h);
+    ctx.drawImage(sheet.canvas, (at < sheet.done ? at : 0) * sheet.w, 0, sheet.w, sheet.h, 0, 0, sheet.w, sheet.h);
+}
+
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** The frame a moving color is on. Every mascot wearing it is on the same one. */
+function frameNow(turn) {
+    const { frames, ms } = effectOf(turn);
+    return still.matches ? 0 : Math.floor(performance.now() / ms) % frames;
+}
+
+/* One loop draws every mascot in a moving color, and only the ones in sight whose color has moved
+   on to its next frame. */
+let looping = false;
+let loopIdle = 0;
+
+function startLoop() {
+    loopIdle = 0;
+    if (looping) return;
+    looping = true;
+    /** @type {Map<string, number>} the frame each color was last drawn on */
+    const shown = new Map();
+    const step = () => {
+        const els = document.querySelectorAll(".mascot-rig[data-painting]");
+        const now = new Map();
+        let any = false;
+        for (const el of els) {
+            const turn = el.dataset.painting;
+            if (!effectOf(turn)) continue;
+            any = true;
+            if (el.classList.contains("m-away")) continue;
+            if (!now.has(turn)) now.set(turn, frameNow(turn));
+            const at = now.get(turn);
+            if (shown.get(turn) !== at) for (const part of el.querySelectorAll("canvas[data-part]")) if (part.sheet) drawFrame(part, at);
         }
-        if (rigs.length) loop.idle = 0;
-        if (!still) loop.at = (loop.at + 1) % frames;
-        rigs.forEach((el) =>
-            el.querySelectorAll("img[data-part]").forEach((part) => {
-                const key = `${part.dataset.part}|${loop.at}`;
-                const url = loop.ready.get(key);
-                if (url) part.src = url;
-                else if (!loop.ready.has(key)) {
-                    loop.ready.set(key, "");
-                    effectFrame(part.dataset.part, effect, loop.at).then((u) => loop.ready.set(key, u), () => loop.ready.delete(key));
-                }
-            })
-        );
-    }, ms);
+        now.forEach((at, turn) => shown.set(turn, at));
+        // Stop once no moving mascot has been on the page for a few seconds.
+        loopIdle = any ? 0 : loopIdle + 1;
+        looping = loopIdle < 100;
+        if (looping) setTimeout(() => requestAnimationFrame(step), TICK_MS);
+    };
+    requestAnimationFrame(step);
+}
+/** The quickest color changes every 70 ms, so there's no need to look on every screen refresh. */
+const TICK_MS = 25;
+
+/**
+ * Get a mascot's pictures ready in these colors, every frame of the moving ones too, so they show
+ * all at once (the Color Shop's loading screen).
+ * @param {"fbay"|"formhire"} site
+ * @param {Array<number|string>} turns
+ * @param {(done: number, total: number) => void} [progress]
+ */
+export async function preloadColors(site, turns, progress) {
+    const name = site === "formhire" ? "hire" : "market";
+    const c = CHARACTERS[name];
+    const moving = ["body-blank", "foot-l", "foot-r"];
+    const faces = [...Object.values(c.eyes), ...Object.values(c.mouths)].flat().map(([file]) => file);
+    const path = (file) => `${c.dir}/${file}.png`;
+    const decoded = (url) => Object.assign(new Image(), { src: url }).decode();
+    const jobs = [...new Set(turns)].flatMap((t) => {
+        const turn = turnFor(name, t);
+        if (effectOf(turn)) return moving.map((file) => effectSheet(path(file), turn).all);
+        return [...moving, ...faces].map((file) => hueShifted(path(file), turn).then(decoded));
+    });
+    let done = 0;
+    // A picture that won't load doesn't hold up the rest.
+    await Promise.all(jobs.map((job) => job.catch(() => {}).then(() => progress?.(++done, jobs.length))));
 }
 
 // Switching between Fbay and Formhire swaps the mascot, and when the worn color changes, every

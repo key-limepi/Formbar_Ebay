@@ -2,6 +2,7 @@
 // entries, and the poster picks a winner who gets the reward. See lib/formhire-requests.js.
 
 import * as sfx from "./sfx.js";
+import { fileGallery, mountFilePicker } from "./formhire-files.js";
 import { esc, safeHref, fmt, pogs, ago, timeLeft, icon, avatar, art, toast, dialog, confirm, errorDialog, pinPad, progress } from "./ui.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -135,7 +136,7 @@ function entryItem(e, d) {
         ${
             e.hidden
                 ? `<div class="muted rq-hidden">${icon("lock", { size: 16 })} Only ${esc(r.poster.displayName)} can see entries until a winner is picked.</div>`
-                : `<div class="rq-entry-text">${esc(e.text)}</div>`
+                : `${e.text ? `<div class="rq-entry-text">${esc(e.text)}</div>` : ""}${fileGallery(e.files)}`
         }
         ${(e.link && !e.hidden) || canPick ? `<div class="rq-entry-foot">${e.link && !e.hidden ? `<a class="btn small" href="${safeHref(e.link)}" target="_blank" rel="noopener noreferrer">${icon("box", { size: 16 })} Open their work</a>` : "<span></span>"}${canPick ? `<button class="btn primary small" data-pick="${e.id}">${icon("star", { size: 16 })} Pick as winner</button>` : ""}</div>` : ""}
     </div>`;
@@ -151,7 +152,7 @@ export async function renderRequest(id) {
     let action = "";
     if (!me) action = `<a class="btn primary big wide" href="#/login?next=${encodeURIComponent(location.hash)}">Sign in to send in an entry</a>`;
     else if (r.mine) {
-        if (r.status === "open") action = `<p class="muted">${r.entries ? "Pick the entry you like best below. You can pick one any time." : "No entries yet."}</p>${r.entries ? "" : `<button class="btn wide danger" id="rq-close">Close request</button>`}`;
+        if (r.status === "open") action = `<p class="muted">${r.entries ? "Pick the entry you like best below. You can pick one any time." : "No entries yet."}</p>${r.entries ? "" : `<button class="btn wide danger" id="rq-close">Close request</button>`}${r.maxExtendDays ? `<button class="btn wide" id="rq-extend">Extend deadline</button>` : ""}`;
         else if (r.status === "choosing" || r.status === "unpaid") action = `<p><b>Entries are closed.</b> Pick a winner below${r.status === "choosing" ? ` within <span class="countdown" data-ends="${esc(r.pickBy)}">${timeLeft(r.pickBy)}</span>` : ""}.</p>`;
     } else if (r.status === "open") {
         action = myEntry
@@ -202,6 +203,19 @@ export async function renderRequest(id) {
                 errorDialog(err);
             }
         });
+    $("#rq-extend") &&
+        ($("#rq-extend").onclick = async () => {
+            const values = await app.formDialog({ title: "Extend deadline", body: `<p>Give people more time to send in entries. You can add up to ${r.maxExtendDays} day${r.maxExtendDays === 1 ? "" : "s"}.</p><label>Days to add<input class="field" name="days" type="number" min="1" max="${r.maxExtendDays}" step="1" value="1"></label>`, ok: "Extend" });
+            if (!values) return;
+            try {
+                await app.api("POST", `/formhire/requests/${r.id}/extend`, { days: Number(values.days) });
+                sfx.play("success");
+                toast("Deadline extended", "Entries stay open longer.");
+                reload();
+            } catch (err) {
+                errorDialog(err);
+            }
+        });
     $("#rq-withdraw") &&
         ($("#rq-withdraw").onclick = async () => {
             if (!(await confirm("Take back your entry?", "<p>You can send in a new one while the request is open.</p>", "Take it back", "Keep it"))) return;
@@ -216,28 +230,35 @@ export async function renderRequest(id) {
         ($("#rq-enter").onclick = async () => {
             let body = myEntry?.text || "";
             let link = myEntry?.link || "";
+            let picker;
             const go = await dialog({
                 title: myEntry ? "Change your entry" : "Send in an entry",
                 className: "fv-dialog",
-                body: `<p>Show ${esc(r.poster.displayName)} your work. Add a link to it (a picture, a shared doc, a file) and a note. Only they can see it until they pick a winner.</p>
+                body: `<p>Show ${esc(r.poster.displayName)} your work. Add pictures of it, or a link if it isn't a picture, and a note if you like. Only they can see it until they pick a winner.</p>
+                    <div id="rq-files"></div>
                     <textarea class="field" id="rq-text" rows="4" maxlength="1000" placeholder="Here's what I made...">${esc(body)}</textarea>
-                    <input class="field" id="rq-link" type="url" maxlength="300" placeholder="https://... (link to your work)" value="${esc(link)}">`,
+                    <input class="field" id="rq-link" type="url" maxlength="300" placeholder="https://... (link, optional)" value="${esc(link)}">`,
                 actions: [
                     { label: "Cancel", value: null },
                     { label: myEntry ? "Save" : "Send it in", value: "send", primary: true },
                 ],
                 onMount: (el) => {
+                    picker = mountFilePicker(el.querySelector("#rq-files"), myEntry?.files);
                     el.querySelector("#rq-text").oninput = (e) => (body = e.target.value);
                     el.querySelector("#rq-link").oninput = (e) => (link = e.target.value);
                 },
             });
             if (go !== "send") return;
+            const wait = progress("Sending your entry...", "Your pictures are uploading. Please don't close this page.");
             try {
-                await app.api("POST", `/formhire/requests/${r.id}/entry`, { text: body, link });
+                const files = await picker.ids();
+                await app.api("POST", `/formhire/requests/${r.id}/entry`, { text: body, link, files });
+                await wait.finish();
                 sfx.play("success");
                 toast(myEntry ? "Entry saved" : "Entry sent in!", `${r.poster.displayName} can see it now.`);
                 reload();
             } catch (err) {
+                wait.close();
                 await errorDialog(err);
                 if (/banned/.test(err.message)) location.reload();
             }
@@ -280,10 +301,3 @@ export async function myRequestsBody(section, rows) {
     ].join("");
     return { data, html };
 }
-
-/** For the help screen. */
-export const REQUEST_GUIDE = [
-    "<b>Requests</b> are the other way round: post what you need with a reward, like <i>Sprites for my game!</i>",
-    "Anyone can send in an entry with a link to their work before the deadline. Only you see entries until you pick a winner.",
-    "Pick the entry you like best and the winner gets the reward. Pick within 3 days of the deadline, or it shows as unpaid on your profile.",
-];

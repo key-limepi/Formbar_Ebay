@@ -3,9 +3,11 @@
 // Formhire. Money works like Fbay: nothing is charged until the buyer approves the delivery.
 import * as sfx from "./sfx.js";
 import { appealBox } from "./appeals.js";
+import { rulesAgreed } from "./rules.js";
 import { paintShowcase } from "./colors.js";
-import { setupFormhireAdmin, renderFormhireAdmin } from "./formhire-admin.js";
-import { setupRequests, renderRequests, renderRequestForm, renderRequest, requestCard, myRequestsBody, REQUEST_GUIDE } from "./formhire-requests.js";
+import { setupFormhireAdmin } from "./formhire-admin.js";
+import { fileGallery, mountFilePicker } from "./formhire-files.js";
+import { setupRequests, renderRequests, renderRequestForm, renderRequest, requestCard, myRequestsBody } from "./formhire-requests.js";
 import { esc, reviewList, profileHeader, dashHeader, groupedTabs, section, safeHref, fmt, pogs, ago, timeLeft, icon, avatar, art, feedbackBadge, starRating, starPicker, bindStarPickers, toast, dialog, confirm, errorDialog, pinPad, progress } from "./ui.js";
 
 /** Filled in by setupFormhire() with app.js helpers (api, chrome, state...). */
@@ -20,10 +22,6 @@ const TIER_NAMES = ["Basic", "Standard", "Premium"];
 const TIER_HINTS = ["The simple version. e.g. One character, no background.", "A bit more. e.g. Two characters, colored.", "Everything. e.g. Full scene, background, 2 rounds of changes."];
 const IDEAS = ["I will draw your profile picture", "I will add a level to your Formbar game", "I will fix bugs in your Formbar game", "I will draw sprites for your game", "I will make music for your game", "I will draw your OC"];
 
-/** Formhire is new: it says BETA on its logo and on every page. */
-const BETA_BADGE = `<span class="beta-badge" title="Formhire is in beta">Beta</span>`;
-const BETA_NOTE = `<div class="beta-note">${BETA_BADGE}<span><b>Formhire is in beta.</b> It's new, so things might change or break. Found a problem? Tell an Fbay admin.</span></div>`;
-
 /** Menu for the Formhire side of the top bar. */
 export const FORMHIRE_NAV = [
     { href: "#/formhire", label: "Home", match: [""] },
@@ -32,7 +30,7 @@ export const FORMHIRE_NAV = [
     { href: "#/formhire/new", label: "Offer a Service", match: ["new", "edit"], signedIn: true },
     { href: "#/formhire/orders", label: "My Formhire", match: ["orders", "order"], signedIn: true },
     { href: "#/formhire/colors", label: "Color Shop", match: ["colors"] },
-    { href: "#/formhire/admin", label: "Admin", match: ["admin"], admin: true },
+    { href: "#/admin", label: "Admin", match: ["admin"], admin: true },
 ];
 
 /**
@@ -43,8 +41,6 @@ export function setupFormhire(helpers) {
     app = helpers;
     setupFormhireAdmin(helpers);
     setupRequests(helpers, { photoStrip, reportUserFlow, categorySymbols: CATEGORY_SYMBOLS });
-    // The beta note sits above every Formhire page (hidden on Fbay by formhire.css).
-    app.view.insertAdjacentHTML("beforebegin", BETA_NOTE);
 }
 
 /* Which site is showing */
@@ -85,7 +81,7 @@ function siteTransition(site) {
     el.setAttribute("role", "status");
     el.setAttribute("aria-label", site === "formhire" ? "Opening Formhire" : "Opening Fbay");
     el.innerHTML = `<div class="st-card">
-        <div class="st-logo"><img src="/img/${site}-logo.svg" alt="${site === "formhire" ? "Formhire" : "Fbay"}">${site === "formhire" ? BETA_BADGE : ""}</div>
+        <div class="st-logo"><img src="/img/${site}-logo.svg" alt="${site === "formhire" ? "Formhire" : "Fbay"}"></div>
         <div class="st-mascot"></div>
         <div class="st-bar"><i></i></div>
     </div>`;
@@ -114,11 +110,9 @@ export function drawSiteSwitch() {
     const formhireBack = sessionStorage.getItem(LAST_KEY) || "#/formhire";
     const btn = (key, href, label, src) =>
         `<a class="site-logo ${key}${site === key ? " current" : ""}" href="${site === key ? (key === "fbay" ? "#/" : "#/formhire") : href}" data-sfx="${site === key ? "homeClose" : "select"}"
-            title="${site === key ? `${label} home` : `Switch to ${label}`}"${site === key ? ' aria-current="true"' : ""}><img src="${src}" alt="${label}">${key === "formhire" ? BETA_BADGE : ""}</a>`;
-    // On an admin panel, the switch goes to the other site's admin panel.
-    const hash = location.hash || "#/";
-    const toFbay = hash.startsWith("#/formhire/admin") ? "#/admin" : fbayBack.startsWith("#/formhire") ? "#/" : fbayBack;
-    const toFormhire = hash.startsWith("#/admin") ? "#/formhire/admin" : formhireBack.startsWith("#/formhire") ? formhireBack : "#/formhire";
+            title="${site === key ? `${label} home` : `Switch to ${label}`}"${site === key ? ' aria-current="true"' : ""}><img src="${src}" alt="${label}"></a>`;
+    const toFbay = fbayBack.startsWith("#/formhire") ? "#/" : fbayBack;
+    const toFormhire = formhireBack.startsWith("#/formhire") ? formhireBack : "#/formhire";
     $("#site-switch").innerHTML = btn("fbay", toFbay, "Fbay", "/img/fbay-logo.svg") + btn("formhire", toFormhire, "Formhire", "/img/formhire-logo.svg");
 }
 
@@ -215,48 +209,23 @@ export async function reportUserFlow(user, place = "") {
     }
 }
 
-/** Formhire's guide, the same kind as Fbay's "How Fbay works" (the top bar's ? button opens it on Formhire). */
-export function showFormhireGuide() {
-    const c = app.state.config || {};
-    return dialog({
-        title: "How Formhire works",
-        left: true,
-        body: `<ul class="help-list">
-            <li><b>Services</b>: people offer to work on your Formbar games, draw you things, make sprites, code or music, for digipogs. Each service has a price and a delivery time.</li>
-            <li><b>Ordering</b>: tap Order and tell the seller what you need. <b>Nothing is charged when you order.</b> Your PIN is only checked so the seller knows you can pay.</li>
-            <li><b>The seller accepts or declines.</b> Once they accept, the delivery clock starts. Either of you can cancel before the work is delivered, and nothing is charged.</li>
-            <li><b>Messages</b>: each order has its own chat, so you can share ideas and answer questions while the work is being done.</li>
-            <li><b>Delivery</b>: the seller sends the finished work with a note and a link to it.</li>
-            <li><b>Approve and pay, or ask for changes.</b> If you're happy, approve it and pay with your PIN. If not, ask for changes and the order goes back to the seller.</li>
-            <li>Buyers have <b>${c.paymentHours ?? 24} hours</b> to pay after a delivery. After that, the seller can report it: the order shows as unpaid on the buyer's profile, the buyer gets a <b>1-star rating</b>, and they're <b>banned from Formhire until they pay</b>. The ban lifts by itself as soon as they pay what they owe, or if their appeal is accepted. The same goes for not picking a winner on your request in time.</li>
-            <li>Every payment includes the <b>${c.taxPercent ?? 10}% Fbay sales tax</b>, paid into Formbar pool #${c.taxPoolId ?? 77}. Formbar also takes its own ${c.formbarTransferTaxPercent ?? 10}% on every digipog transfer.</li>
-            <li><b>Rate the seller</b> when you pay, so others know who to trust.</li>
-            <li><b>Keep it friendly.</b> Messages are checked. Anything inappropriate isn't sent, and the sender is banned from Fbay for 2 hours. Phone numbers and email addresses can't be sent either.</li>
-            <li><b>One account, one profile.</b> Your Formhire profile is your Fbay profile: the same picture, and one star rating made from your Fbay ratings and Formhire reviews together. Switch between the two with the Fbay / Formhire buttons on any profile.</li>
-            <li>Someone being rude or not doing the work? Use <b>Report</b> on their profile, service or order and the Fbay admins will look at it.</li>
-            ${REQUEST_GUIDE.map((t) => `<li>${t}</li>`).join("")}
-            <li>Check <b>My Formhire</b> for everything you're buying and selling, and use <b>Offer a Service</b> to start earning.</li>
-        </ul>`,
-    });
-}
-
 const WELCOMED_KEY = "formhire.welcomed";
 
-/** The first time someone opens Formhire: welcome them and warn them it's in beta. */
+/** The first time someone opens Formhire: welcome them. */
 async function welcomeOnce() {
+    // The rules come first.
+    await rulesAgreed;
     if (localStorage.getItem(WELCOMED_KEY)) return;
     localStorage.setItem(WELCOMED_KEY, "1");
     const pick = await dialog({
         title: "Welcome to Formhire!",
-        body: `<p>${BETA_BADGE}</p>
-            <p><b>Formhire is in beta testing, so be warned!</b> Things might change, break or get reset while we work on it.</p>
-            <p>Here people work on your Formbar games, draw you stuff and more, for digipogs.</p>`,
+        body: `<p>Here people work on your Formbar games, draw you stuff and more, for digipogs.</p>`,
         actions: [
             { label: "How It Works", value: "guide" },
             { label: "Let's Go!", value: true, primary: true },
         ],
     });
-    if (pick === "guide") showFormhireGuide();
+    if (pick === "guide") location.hash = "#/formhire/help/formhire/order";
 }
 
 /* Pages */
@@ -321,7 +290,6 @@ async function drawPage(parts, params) {
     if (page === "order") return renderOrder(Number(parts[1]));
     if (page === "requests") return parts[1] === "new" ? renderRequestForm() : renderRequests(params);
     if (page === "request") return renderRequest(Number(parts[1]));
-    if (page === "admin") return renderFormhireAdmin(parts[1], params);
     if (page === "user") return renderSeller(Number(parts[1]));
     throw Object.assign(new Error("There's no Formhire page at this address."), { status: 404 });
 }
@@ -335,7 +303,7 @@ async function renderHome() {
     app.view.innerHTML = `<div class="home">
         <div class="wii-menu">
             <div class="wii-menu-head">
-                <h1 class="wii-menu-title"><img class="wii-menu-logo" src="/img/formhire-logo.svg" alt="formhire"><span>Services</span>${BETA_BADGE}</h1>
+                <h1 class="wii-menu-title"><img class="wii-menu-logo" src="/img/formhire-logo.svg" alt="formhire"><span>Services</span></h1>
                 <span class="wii-menu-hello">${user ? `Welcome back, ${esc(user.displayName)}!` : "Get your games worked on and art drawn for you"}</span>
             </div>
             <div class="wii-tiles">
@@ -355,22 +323,23 @@ async function renderHome() {
             <div class="wii-menu-foot">
                 <a class="wii-foot-btn" href="#/">Back to Fbay</a>
                 ${user ? `<div class="points"><div class="amount">${fmt(app.state.digipogs)}</div><div class="label">Digipogs</div></div>` : `<a class="wii-foot-btn" href="#/login">Sign In</a>`}
-                <button class="wii-foot-btn" id="fv-guide" type="button">How It Works</button>
+                <a class="wii-foot-btn" href="#/formhire/help">How It Works</a>
             </div>
         </div>
         ${data.gigs.length ? `<div class="ending-strip"><div class="section-title">New Services</div><div class="mini-grid">${data.gigs.slice(0, 4).map(miniGig).join("")}</div></div>` : ""}
     </div>`;
-    $("#fv-guide").onclick = showFormhireGuide;
 }
 
 async function renderBrowse(params) {
     const q = params.get("q") || "";
     const category = params.get("category") || "";
     const sort = params.get("sort") || "new";
-    const data = await app.api("GET", `/formhire/gigs?${new URLSearchParams({ q, category, sort })}`);
+    const maxPrice = params.get("maxPrice") || "";
+    const maxDays = params.get("maxDays") || "";
+    const data = await app.api("GET", `/formhire/gigs?${new URLSearchParams({ q, category, sort, maxPrice, maxDays })}`);
     const title = category ? data.categories[category] || "Browse" : q ? `"${q}"` : "All Services";
     app.chrome({ title, back: "#/formhire", backLabel: "Home" });
-    const link = (over) => `#/formhire/browse?${new URLSearchParams(Object.fromEntries(Object.entries({ q, category, sort, ...over }).filter(([, v]) => v)))}`;
+    const link = (over) => `#/formhire/browse?${new URLSearchParams(Object.fromEntries(Object.entries({ q, category, sort, maxPrice, maxDays, ...over }).filter(([, v]) => v)))}`;
     app.view.innerHTML = `<div class="filters">
             <form class="search-box" id="fv-search" role="search">
                 <input class="field search" name="q" type="search" value="${esc(q)}" placeholder="Search Formhire..." aria-label="Search services">
@@ -382,15 +351,17 @@ async function renderBrowse(params) {
             <select class="field" name="sort" form="fv-search">${[["new", "Newest"], ["top", "Top rated"], ["cheap", "Price: low to high"], ["fast", "Fastest delivery"]]
                 .map(([k, l]) => `<option value="${k}"${k === sort ? " selected" : ""}>${l}</option>`)
                 .join("")}</select>
+            <input class="field fv-max" name="maxPrice" type="number" min="1" step="1" form="fv-search" value="${esc(maxPrice)}" placeholder="Max price" aria-label="Max price in digipogs">
+            <input class="field fv-max" name="maxDays" type="number" min="1" step="1" form="fv-search" value="${esc(maxDays)}" placeholder="Max days" aria-label="Max delivery days">
         </div>
         ${grid(data.gigs, `Nothing here yet.${app.state.user ? `<br><a href="#/formhire/new">Offer this service yourself</a>` : ""}`)}`;
     const form = $("#fv-search");
     form.onsubmit = (e) => {
         e.preventDefault();
         const f = new FormData(form);
-        location.hash = link({ q: f.get("q").trim(), category: f.get("category"), sort: f.get("sort") });
+        location.hash = link({ q: f.get("q").trim(), category: f.get("category"), sort: f.get("sort"), maxPrice: f.get("maxPrice"), maxDays: f.get("maxDays") });
     };
-    app.view.querySelectorAll("select[form=fv-search]").forEach((sel) => (sel.onchange = () => form.requestSubmit()));
+    app.view.querySelectorAll("select[form=fv-search], input[form=fv-search]").forEach((sel) => (sel.onchange = () => form.requestSubmit()));
 }
 
 async function renderGig(id) {
@@ -721,7 +692,8 @@ function messageItem(m) {
     const label = { requirements: "Order details", delivery: "Delivery", revision: "Asked for changes" }[m.kind] || "";
     return `<div class="fv-msg ${m.kind}${m.mine ? " mine" : ""}">
         <div class="fv-msg-head">${avatar(m.author?.displayName || "?", { small: true })}<b>${esc(m.author?.displayName || "")}</b>${label ? `<span class="fv-msg-tag">${label}</span>` : ""}<span class="muted">${ago(m.createdAt)}</span></div>
-        <div class="fv-msg-text">${esc(m.text)}</div>
+        ${m.text ? `<div class="fv-msg-text">${esc(m.text)}</div>` : ""}
+        ${fileGallery(m.files)}
         ${m.link ? `<a class="btn small fv-msg-link" href="${safeHref(m.link)}" target="_blank" rel="noopener noreferrer">${icon("box", { size: 16 })} Open delivery link</a>` : ""}
     </div>`;
 }
@@ -738,9 +710,10 @@ async function renderOrder(id) {
         panel = `<p><b>${esc(o.buyer.displayName)}</b> wants this service. Accept to start the clock (${o.deliveryDays} day${o.deliveryDays === 1 ? "" : "s"}).</p>
             <div class="row"><button class="btn primary" data-act="accept">Accept order</button><button class="btn danger" data-act="decline">Decline</button></div>`;
     } else if (seller && o.status === "active") {
-        panel = `<p><b>Deliver your work.</b> Write a note and add a link to the finished work (a shared doc, a picture, a file).</p>
+        panel = `<p><b>Deliver your work.</b> Add your finished pictures, and a note if you like. For anything that isn't a picture, like a game or music, paste a link.</p>
+            <div id="fv-deliver-files"></div>
             <textarea class="field" id="fv-deliver-text" rows="3" maxlength="1000" placeholder="Here's your finished work!"></textarea>
-            <input class="field" id="fv-deliver-link" type="url" maxlength="300" placeholder="https://... (optional)">
+            <input class="field" id="fv-deliver-link" type="url" maxlength="300" placeholder="https://... (link, optional)">
             <div class="row"><button class="btn primary" data-act="deliver">Deliver</button><button class="btn danger" data-act="cancel">Cancel order</button></div>`;
     } else if (seller && o.status === "delivered") {
         panel = `<p>Delivered. Waiting for ${esc(o.buyer.displayName)} to approve and pay${o.payBy ? ` (pay by <span class="countdown" data-ends="${esc(o.payBy)}">${timeLeft(o.payBy)}</span>)` : ""}.</p>
@@ -750,9 +723,10 @@ async function renderOrder(id) {
             ${o.deliveredAt ? "" : `<button class="btn danger" data-act="cancel">Cancel order</button>`}`;
     } else if (!seller && ["delivered", "unpaid"].includes(o.status)) {
         panel = `<p><b>Your work is here!</b> If you're happy with it, approve it and pay <b>${esc(cost)}</b>. If not, ask for changes.</p>
+            ${o.status === "delivered" && o.payBy ? `<p>Time left to pay: <span class="countdown" data-ends="${esc(o.payBy)}">${timeLeft(o.payBy)}</span></p>` : ""}
             <div class="fv-rate"><span>Rate ${esc(o.seller.displayName)}</span> ${starPicker()}</div>
             <input class="field" id="fv-review" maxlength="500" placeholder="Write a review (optional)">
-            <div class="row"><button class="btn primary" data-act="approve">Approve &amp; pay</button><button class="btn" data-act="changes">Ask for changes</button></div>`;
+            <div class="row"><button class="btn primary" data-act="approve">Approve &amp; pay</button><button class="btn" data-act="changes"${o.revisionsLeft ? "" : " disabled"}>Ask for changes (${o.revisionsLeft} left)</button></div>`;
     } else if (!seller && o.status === "completed" && !o.review) {
         panel = `<p>Paid and done. How did it go?</p><div class="fv-rate">${starPicker()}</div>
             <input class="field" id="fv-review" maxlength="500" placeholder="Write a review (optional)">
@@ -797,12 +771,27 @@ async function renderOrder(id) {
             if (/banned/.test(err.message)) location.reload();
         }
     };
+    const picker = $("#fv-deliver-files") && mountFilePicker($("#fv-deliver-files"));
     const stars = () => Number($(".star-picker")?.dataset.stars) || null;
     const acts = {
         accept: () => post("accept"),
-        decline: async () => (await confirm("Decline this order?", "<p>The buyer isn't charged anything.</p>", "Decline", "Back")) && post("decline"),
+        decline: async () => {
+            const values = await app.formDialog({ title: "Decline this order?", body: `<p>The buyer isn't charged anything.</p><label>Reason (shown to them)<input class="field" name="reason" maxlength="300" placeholder="Optional"></label>`, ok: "Decline", danger: true });
+            if (values) post("decline", { reason: values.reason });
+        },
         cancel: async () => (await confirm("Cancel this order?", "<p>Nothing has been charged, so nothing needs refunding.</p>", "Cancel order", "Keep it")) && post("cancel"),
-        deliver: () => post("deliver", { text: $("#fv-deliver-text").value, link: $("#fv-deliver-link").value }),
+        deliver: async () => {
+            const button = $('[data-act="deliver"]');
+            button.disabled = true; // while the pictures finish uploading
+            try {
+                const files = await picker.ids();
+                await post("deliver", { text: $("#fv-deliver-text").value, link: $("#fv-deliver-link").value, files });
+            } catch (err) {
+                errorDialog(err);
+            } finally {
+                button.disabled = false;
+            }
+        },
         unpaid: async () => (await confirm("Report not paid?", "<p>The order gets an unpaid mark on the buyer's Formhire profile. They can still pay it.</p>", "Report", "Back")) && post("unpaid"),
         review: () => (stars() ? post("review", { stars: stars(), review: $("#fv-review").value }) : errorDialog(new Error("Pick 1 to 5 stars first."))),
         changes: async () => {

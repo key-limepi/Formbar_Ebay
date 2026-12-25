@@ -42,6 +42,7 @@ test("a banned person can appeal once, and an accepted appeal lifts the ban", as
     appeals.decide(adminActor, list.appeals[0].id, true, "Sorry about that!");
     assert.equal(admin.banOf(3), null);
     assert.equal(appeals.adminList("fbay").open, 0);
+    assert.equal(appeals.adminList(null, "all").appeals.length, 1); // both sites together
     assert.throws(() => appeals.decide(adminActor, list.appeals[0].id, false), /already answered/);
     const note = db.prepare("SELECT text FROM notifications WHERE user_id = 3 AND type = 'appeal'").get();
     assert.match(note.text, /accepted.*Sorry about that/);

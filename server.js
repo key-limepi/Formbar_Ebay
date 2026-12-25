@@ -12,6 +12,7 @@ const { Ads } = require("./lib/ads");
 const { ColorShop } = require("./lib/colors");
 const { recolorCss, PURPLE_HUE } = require("./lib/accent");
 const { Formhire } = require("./lib/formhire");
+const { FormhireFiles } = require("./lib/formhire-files");
 const { Moderation } = require("./lib/moderation");
 
 const fs = require("node:fs");
@@ -149,7 +150,9 @@ async function main() {
     const ads = new Ads({ market, formbar, admin, uploads });
     const colorShop = new ColorShop({ market, formbar, prices: appConfig.colorShop });
     const moderation = new Moderation({ market, admin });
-    const formhire = new Formhire({ market, formbar, moderation });
+    // Artwork sent on Formhire. Its folder isn't served: lib/routes.js checks who may open each picture.
+    const formhireFiles = new FormhireFiles({ market, dir: path.join(path.dirname(path.resolve(dbPath)), "formhire-files") });
+    const formhire = new Formhire({ market, formbar, moderation, files: formhireFiles });
     app.use("/api", createApiRouter({ market, formbar, admin, stock, ads, uploads, colorShop, formhire, moderation }));
     app.use(
         "/uploads",
@@ -212,15 +215,27 @@ async function main() {
     setInterval(() => {
         try {
             formhire.requests.sweep();
+            formhire.sendPayReminders();
         } catch (err) {
             console.error("[fbay] formhire request check failed", err);
         }
     }, 60_000).unref?.();
+    // Ending-soon notices for watchers and late-payment notices for sellers.
+    setInterval(() => {
+        try {
+            market.sendTimedNotices();
+        } catch (err) {
+            console.error("[fbay] timed notices failed", err);
+        }
+    }, 30_000).unref?.();
+    // Sellers' automatic price reductions.
+    setInterval(() => market.reducePrices().catch((err) => console.error("[fbay] auto price drops failed", err)), 60_000).unref?.();
     setInterval(() => market.processPayouts().catch((err) => console.error("[fbay] payouts failed", err)), 5000);
     market.processPayouts().catch((err) => console.error("[fbay] payouts failed", err));
     setInterval(() => {
         try {
             uploads.cleanUp();
+            formhireFiles.cleanUp();
         } catch (err) {
             console.error("[fbay] upload clean-up failed", err);
         }
