@@ -2,7 +2,7 @@
 import * as sfx from "./sfx.js";
 import { getSettings, updateSettings } from "./settings.js";
 import { preloadFiles } from "./preload.js";
-import { mascotHTML, mountMascots, startBuddy, mascotReact, MascotRig } from "./mascot.js";
+import { preloadColors, mascotHTML, mountMascots, startBuddy, mascotReact, MascotRig } from "./mascot.js";
 import { applyColors, paintShowcase } from "./colors.js";
 import { appealBox, drawAdminAppeals } from "./appeals.js";
 import { FORMHIRE_ADMIN_TABS, drawFormhireAdminTab, formhireAdminStats } from "./formhire-admin.js";
@@ -2413,13 +2413,38 @@ async function loadAdminActivity() {
 /** The color picked on the Color Shop page, kept while it redraws. */
 const colorPick = { kind: "mascot", id: null };
 
-async function renderColorShop() {
+/** Which sites' colors are ready to show in this visit. */
+const colorsReady = new Set();
+
+/**
+ * The Color Shop's loading screen: every color is made before the page shows, so nothing pops in
+ * late or stutters. Once per site in a visit.
+ * @returns {Promise<boolean>} false if they went to another page while it loaded.
+ */
+async function loadColorShop(site, turns) {
+    const here = location.hash;
+    if (!colorsReady.has(site)) {
+        view.innerHTML = `<div class="color-loading" role="status"><div class="color-loading-market">${mascotHTML({ size: 90, move: "walk" })}</div>
+            <b>Loading the Color Shop</b>
+            <div class="color-loading-bar"><i></i></div></div>`;
+        mountMascots(view);
+        const bar = view.querySelector(".color-loading-bar i");
+        await preloadColors(site, turns, (done, total) => (bar.style.width = `${(done / total) * 100}%`));
+        colorsReady.add(site);
+    }
+    return location.hash === here;
+}
+
+/**
+ * @param {Object} [known] - What the server said last time, to redraw for a pick without asking again.
+ */
+async function renderColorShop(known) {
     chrome({ title: "Color Shop", back: () => (history.length > 1 ? history.back() : (location.hash = "#/")) });
     const formhire = document.documentElement.dataset.site === "formhire";
     const site = formhire ? "formhire" : "fbay";
     const q = formhire ? "?site=formhire" : "";
     const mascotName = formhire ? "Gigi" : "Market";
-    const [shop, earned] = await Promise.all([api("GET", `/colors${q}`), state.user ? api("GET", "/achievements").catch(() => null) : null]);
+    const { shop, earned } = known || (await Promise.all([api("GET", `/colors${q}`), state.user ? api("GET", "/achievements").catch(() => null) : null]).then(([shop, earned]) => ({ shop, earned })));
     const list = (kind) => shop[kind];
     if (!colorPick.id) Object.assign(colorPick, { kind: "mascot", id: shop.wearing.mascot });
     const kind = colorPick.kind;
@@ -2431,6 +2456,7 @@ async function renderColorShop() {
     const hue = colorPick.hue[kind];
     const isWheel = picked.id === "custom";
     const turnOf = (c) => (c.id === "custom" ? shop.wearing.mascotHue - 270 : c.turn);
+    if (!known && !(await loadColorShop(site, list("mascot").map(turnOf)))) return;
     const wearing = (k, c) => shop.wearing[k] === c.id && (c.id !== "custom" || (k === "mascot" ? shop.wearing.mascotHue : shop.wearing.customAccent) === (colorPick.hue[k] ?? -1));
     const wearingCard = (k, id) => shop.wearing[k] === id;
     const priceTag = (k, c) =>
@@ -2540,7 +2566,8 @@ async function renderColorShop() {
         : "";
 
     const stageColor = kind === "accent" ? (isWheel ? `oklch(0.62 0.19 ${hue})` : picked.swatch.startsWith("#") ? picked.swatch : "") : "";
-    view.innerHTML = `<div class="color-shop">
+    const page = document.createElement("div");
+    page.innerHTML = `<div class="color-shop" data-kind="${kind}">
         <div class="color-tabs" role="tablist">
             <button type="button" role="tab" class="color-tab${kind === "mascot" ? " on" : ""}" data-tab="mascot" aria-selected="${kind === "mascot"}">${esc(mascotName)}'s Colors</button>
             <button type="button" role="tab" class="color-tab${kind === "accent" ? " on" : ""}" data-tab="accent" aria-selected="${kind === "accent"}">Accent Colors</button>
@@ -2561,6 +2588,17 @@ async function renderColorShop() {
         <div class="color-tiers">${sections}</div>
         ${achievementsHTML}
     </div>`;
+    // Picking a color only changes the top of the page and which card is lit: the cards and their
+    // mascots stay as they are.
+    const old = view.querySelector(`.color-shop[data-kind="${kind}"]`);
+    if (known && old) {
+        old.querySelector(".color-stage").replaceWith(page.querySelector(".color-stage"));
+        old.querySelectorAll(".color-card").forEach((card) => {
+            const on = card.dataset.id === picked.id;
+            card.classList.toggle("picked", on);
+            card.setAttribute("aria-pressed", String(on));
+        });
+    } else view.replaceChildren(...page.children);
 
     // The mascot on the stage, in the picked color (or the worn one while looking at accents).
     const wornMascot = list("mascot").find((c) => c.id === shop.wearing.mascot);
@@ -2571,14 +2609,14 @@ async function renderColorShop() {
         star.move("hop", { quiet: true });
         star.talk();
     });
-    view.querySelectorAll(".color-card-market").forEach((slot) => {
+    view.querySelectorAll(".color-card-market:empty").forEach((slot) => {
         const turn = /^-?\d+$/.test(slot.dataset.turn) ? Number(slot.dataset.turn) : slot.dataset.turn;
         slot.appendChild(new MascotRig({ size: 58, move: "idle", turn }).el);
     });
-    const rerender = (focus) =>
-        renderColorShop().then(() => {
-            if (focus) view.querySelector(focus)?.focus({ preventScroll: true });
-        });
+    const refocus = (focus) => focus && view.querySelector(focus)?.focus({ preventScroll: true });
+    /** Draw again for a new pick, or (reload) once something changed on the server. */
+    const rerender = (focus) => renderColorShop({ shop, earned }).then(() => refocus(focus));
+    const reload = () => renderColorShop();
     view.querySelectorAll(".color-tab").forEach((tab) => {
         tab.onclick = () => {
             const k = tab.dataset.tab;
@@ -2649,7 +2687,7 @@ async function renderColorShop() {
         b.onclick = async () => {
             try {
                 await api("DELETE", `/colors/${kind}/saved/${b.dataset.forget}${q}`);
-                rerender();
+                reload();
             } catch (err) {
                 errorDialog(err);
             }
@@ -2660,7 +2698,7 @@ async function renderColorShop() {
             try {
                 await api("POST", `/colors/${kind}/saved${q}`, { hue: colorPick.hue[kind] });
                 sfx.play("success");
-                rerender();
+                reload();
             } catch (err) {
                 errorDialog(err);
             }

@@ -490,6 +490,75 @@ export function effectFrame(src, effect, i) {
     return recolored(src, `${effect}:${i}`, e.paint(i, e.frames));
 }
 
+/* Moving colors, ready to draw: every frame of a picture side by side on one canvas. The mascots
+   draw from these (public/js/mascot.js), which costs far less than swapping in a new picture file
+   for each frame. */
+
+/** Rainbow, as a moving effect: all the way round the hues. */
+const RAINBOW = { frames: 18, ms: 110, paint: (i, n) => (px) => shiftPixels(px, i / n) };
+
+/** The moving effect for a color, or null when it stands still. */
+export const effectOf = (turn) => (turn === "rainbow" ? RAINBOW : Object.hasOwn(EFFECTS, turn) ? EFFECTS[turn] : null);
+
+/** @typedef {{canvas: HTMLCanvasElement, w: number, h: number, done: number, frames: number}} Sheet */
+/** @type {Map<string, {first: Promise<Sheet>, all: Promise<Sheet>}>} "<src>|<turn>" */
+const sheets = new Map();
+
+/** Let the page draw and answer clicks between bits of work. */
+const breathe = () => new Promise((resolve) => setTimeout(resolve));
+/** Only one sheet is painted at a time, and in short bursts, so making them never freezes the page. */
+let painting = Promise.resolve();
+const BURST_MS = 10;
+
+/**
+ * Every frame of a moving color for one picture, made once and reused.
+ * @param {string} src
+ * @param {string} turn - "rainbow" or a key of EFFECTS.
+ * @returns {{first: Promise<Sheet>, all: Promise<Sheet>}} When the first frame, and then all of
+ *   them, are painted. `done` on the sheet says how many are ready so far.
+ */
+export function effectSheet(src, turn) {
+    const key = `${src}|${turn}`;
+    if (sheets.has(key)) return sheets.get(key);
+    const { frames, paint } = effectOf(turn);
+    const first = (async () => {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const [w, h] = [img.naturalWidth, img.naturalHeight];
+        const own = document.createElement("canvas");
+        [own.width, own.height] = [w, h];
+        const ctx = own.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        const canvas = document.createElement("canvas");
+        [canvas.width, canvas.height] = [w * frames, h];
+        const sheet = { canvas, w, h, done: 0, frames };
+        const out = canvas.getContext("2d");
+        sheet.paintNext = () => {
+            const data = ctx.getImageData(0, 0, w, h);
+            paint(sheet.done, frames)(data.data, w, h);
+            out.putImageData(data, w * sheet.done, 0);
+            sheet.done++;
+        };
+        sheet.paintNext();
+        return sheet;
+    })();
+    const all = first.then((sheet) => {
+        painting = painting.then(async () => {
+            while (sheet.done < frames) {
+                const until = performance.now() + BURST_MS;
+                while (sheet.done < frames && performance.now() < until) sheet.paintNext();
+                await breathe();
+            }
+        });
+        return painting.then(() => sheet);
+    });
+    const made = { first, all };
+    sheets.set(key, made);
+    all.catch(() => sheets.delete(key));
+    return made;
+}
+
 /**
  * Turn the hue of every pixel in RGBA data, keeping its saturation, lightness and alpha.
  * @param {Uint8ClampedArray} px

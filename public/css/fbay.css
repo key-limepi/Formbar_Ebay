@@ -1856,7 +1856,8 @@ table.simple th {
     transform-origin: 0 0;
 }
 
-.mascot-rig img {
+.mascot-rig img,
+.mascot-rig canvas {
     display: block;
     max-width: none;
     user-select: none;
@@ -1874,7 +1875,8 @@ table.simple th {
     height: 87px;
 }
 
-.mascot-rig .m-body img {
+.mascot-rig .m-body img,
+.mascot-rig .m-body canvas {
     position: absolute;
 }
 
@@ -2040,6 +2042,10 @@ table.simple th {
     50% { transform: translateY(0) rotate(7deg); }
 }
 
+/* Scrolled out of sight (mascot.js) */
+.mascot-rig.m-away .m-part,
+.mascot-rig.m-away .m-shadow { animation-play-state: paused !important; }
+
 @media (prefers-reduced-motion: reduce) {
     .mascot-rig .m-part,
     .mascot-rig .m-shadow,
@@ -2115,6 +2121,10 @@ table.simple th {
     background: var(--accent, #9b4dea);
     border-color: var(--accent, #9b4dea);
     color: #fff;
+}
+
+:root[data-theme="dark"] .color-tab:not(.on) {
+    background: #262133;
 }
 
 /* The small tiers (free, the wheel, special) sit side by side; the bigger ones get a full row. */
@@ -5705,3 +5715,10 @@ a.admin-stat { color: inherit; text-decoration: none; }
     .pagehead:has(#admin-announce-btn) .page-title { flex-basis: 100%; }
     .pagehead:has(#admin-announce-btn) .right { flex: 0 1 auto; flex-wrap: wrap; }
 }
+
+/* The Color Shop's loading screen, while every color is made */
+.color-loading { display: grid; justify-items: center; align-content: center; gap: 14px; min-height: 46vh; }
+.color-loading-market { display: grid; place-items: end center; height: 130px; }
+.color-loading b { font-size: 20px; font-weight: 500; color: var(--accent-deep); }
+.color-loading-bar { width: min(320px, 70vw); height: 14px; border-radius: 999px; background: var(--accent-soft); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.15); overflow: hidden; }
+.color-loading-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width 0.12s linear; }
